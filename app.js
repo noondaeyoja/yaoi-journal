@@ -4536,6 +4536,18 @@ function wireSearchablePickPanel(root, searchInputId, poolId) {
   };
 }
 
+// #454: always-visible pill row -- replaces the old click-to-open
+// dropdown look for Shelf/Format/Playlist per her aesthetic overhaul
+// ("active/inactive" pill display instead of a dropdown). Filled = active,
+// outline = inactive, same visual language as the new lead-attribute pills.
+// Items keep whatever dataAttr they already used under renderDropdownToggle/
+// renderSearchablePickDropdown, so existing click wiring (data-shelf-pick,
+// data-format-pick, data-toggle-coll) needs no changes.
+function renderPillRow(items, { extraHtml = '' } = {}) {
+  const pills = items.map((i) => `<span class="stats-pill ${i.on ? 'active' : ''}" ${i.dataAttr}>${i.icon ? i.icon + ' ' : ''}${escapeHtml(i.label)}</span>`).join('');
+  return `<div class="stats-pill-row">${pills}${extraHtml}</div>`;
+}
+
 // #411: wraps a Stats-container row so BOTH the pink label and the blue
 // dropdown box open/close it -- her follow-up ("make them also show the
 // dropdown when clicking on the section header, vs right now it's got a
@@ -4543,6 +4555,14 @@ function wireSearchablePickPanel(root, searchInputId, poolId) {
 // pink section headers already work as their dropdown's toggle.
 function statsRowHtml(labelText, key, contentHtml, labelClass) {
   return `<div class="stats-row"><div class="stats-row-label ${labelClass || ''}" data-dd-toggle="${escapeHtml(key)}" style="cursor:pointer;">${escapeHtml(labelText)}</div><div class="stats-row-content coll-row-content">
+      ${contentHtml}
+    </div></div>`;
+}
+// #454: plain (non-dropdown-toggling) row label -- for the new always-
+// visible pill rows (Shelf/Format/Playlist), where there's no panel left to
+// open/close by clicking the label.
+function statsPillRowHtml(labelText, contentHtml, labelClass) {
+  return `<div class="stats-row"><div class="stats-row-label ${labelClass || ''}">${escapeHtml(labelText)}</div><div class="stats-row-content coll-row-content">
       ${contentHtml}
     </div></div>`;
 }
@@ -4570,6 +4590,15 @@ function statsCollectionRowHtml(e, kind) {
     value: c.id, label: c.name, on: mine.some((m) => m.id === c.id),
     dataAttr: `data-toggle-coll="${escapeHtml(c.id)}"`,
   }));
+  // #454: Playlist is now an always-visible pill row (her aesthetic
+  // overhaul), with a "+ New" pill at the end to open the create-playlist
+  // modal (data-create-playlist, already wired app-wide). Awards keeps its
+  // existing searchable dropdown -- not part of this ask.
+  if (kind === 'playlist') {
+    return statsPillRowHtml(label, renderPillRow(items, {
+      extraHtml: `<span class="stats-pill stats-pill-add" data-create-playlist="1">+ New</span>`,
+    }));
+  }
   return statsRowHtml(label, 'coll:' + kind, renderSearchablePickDropdown('coll:' + kind, label, items, {
     blankWhenEmpty: true, closeOnPick: false, searchInputId: 'coll-' + kind + '-search', poolId: 'coll-' + kind + '-pool', placeholder: 'Type to find a playlist…',
   }));
@@ -5399,6 +5428,9 @@ Object.assign(TAG_SECTIONS, {
   // Fandom
   'genshinimpact': 'Fandom', 'gintama': 'Fandom', 'honkaistarrail': 'Fandom', 'jjk': 'Fandom', 'noheroacademia': 'Fandom',
   // Format
+  // #454: B&W/Color (formerly the Stats "Style" dropdown, removed entirely)
+  // are now plain, manageable tags filed under Format.
+  'bwcoloring': 'Format', 'color': 'Format',
   'adaptation': 'Format', 'adaptedtoanime': 'Format', 'aibl': 'Format', 'anthology': 'Format', 'awardwinning': 'Format', 'basedonadoujinshi': 'Format', 'basedonananime': 'Format', 'basedonawebnovel': 'Format', 'boyslove': 'Format', 'danmei': 'Format', 'dj': 'Format', 'gl': 'Format', 'hiatus': 'Format', 'longstrip': 'Format', 'manhua': 'Format', 'oneshot': 'Format', 'selfpublished': 'Format', 'shortstory': 'Format', 'shounen': 'Format', 'shounenai': 'Format', 'unique': 'Format', 'webcomic': 'Format',
   // Occupation
   'baseball': 'Occupation', 'bodyguard': 'Occupation', 'bodyguards': 'Occupation', 'boxing': 'Occupation', 'camboy': 'Occupation', 'carracer': 'Occupation', 'ceosecretaryrelationship': 'Occupation', 'copcriminalpairing': 'Occupation', 'coworkers': 'Occupation', 'delinquents': 'Occupation', 'detectives': 'Occupation', 'doctors': 'Occupation', 'espionage': 'Occupation', 'gangsmafiapaidkillers': 'Occupation', 'hacker': 'Occupation', 'hockey': 'Occupation', 'idols': 'Occupation', 'knight': 'Occupation', 'mafia': 'Occupation', 'music': 'Occupation', 'nobility': 'Occupation', 'officeromance': 'Occupation', 'officeworkers': 'Occupation', 'photographer': 'Occupation', 'photography': 'Occupation', 'police': 'Occupation', 'royalty': 'Occupation', 'sexworker': 'Occupation', 'skateboarding': 'Occupation', 'sports': 'Occupation', 'worklife': 'Occupation',
@@ -5627,7 +5659,6 @@ const TAG_MGR_EXCLUDED_KEYS = new Set([
   'redflagmaincharacter', 'redflagmainlead',
   'blackflagmaincharacter', 'blackflagmainlead',
   'onhd', 'hentai', 'artwork', 'favorite',
-  'bwcoloring', 'color',
 ]);
 // #367: Tag Manager "Manage Sections" tab -- shows the 4 bucket headers
 // (reusing the same .tag-section-header/.tag-section-tags look built for
@@ -5793,24 +5824,19 @@ function renderTagManager() {
   };
   const names = applyTagSort(TAG_MGR_TAB === 'hidden' ? hiddenActiveNames : activeNames);
 
-  const hideSuggestions = TAG_MGR_TAB === 'active' ? tagHideSuggestions(activeNames, counts) : [];
+  // #454: hide-suggestions removed entirely per her aesthetic-overhaul
+  // instructions -- only merge/near-duplicate suggestions (e.g. cat/cats)
+  // remain. The separate toggle-switch collapse button is gone too; this
+  // panel now collapses the same way as every other container, by clicking
+  // its own header (the generic [data-collapsible] panel-title-row handler
+  // in attachRootHandlers already covers any panel with that markup).
   const mergeSuggestions = TAG_MGR_TAB === 'active' ? tagMergeSuggestions(activeNames, counts) : [];
-  const suggestionCount = hideSuggestions.length + mergeSuggestions.length;
+  const suggestionCount = mergeSuggestions.length;
   const suggestionsHtml = suggestionCount ? `
-    <div class="panel" style="border-color:var(--yellow-soft);">
-      <div class="panel-title-row" style="margin-bottom:${TAG_SUGGESTIONS_COLLAPSED ? '0' : '10px'};">
+    <div class="panel" style="border-color:var(--teal);">
+      <div class="panel-title-row" data-collapsible="1" style="margin-bottom:10px;">
         <div class="panel-title" style="margin:0;">💡 Suggestions (${suggestionCount})</div>
-        <button class="toggle-switch ${TAG_SUGGESTIONS_COLLAPSED ? '' : 'on'}" data-toggle-suggestions="1" title="${TAG_SUGGESTIONS_COLLAPSED ? 'Show suggestions' : 'Hide suggestions'}" role="switch" aria-checked="${TAG_SUGGESTIONS_COLLAPSED ? 'false' : 'true'}"><span class="toggle-knob"></span></button>
       </div>
-      ${TAG_SUGGESTIONS_COLLAPSED ? '' : `
-        ${hideSuggestions.map((s) => `
-          <div class="tag-suggestion-row">
-            <div>Hide <strong>${escapeHtml(s.tag)}</strong> — only ${s.count} use${s.count === 1 ? '' : 's'}</div>
-            <div class="tag-suggestion-actions">
-              <button class="ref-btn" data-suggest-hide="${escapeHtml(s.tag)}" data-suggest-sig="${escapeHtml(s.sig)}">Hide</button>
-              <button class="btn-ghost" data-suggest-dismiss="${escapeHtml(s.sig)}">Not now</button>
-            </div>
-          </div>`).join('')}
         ${mergeSuggestions.map((s) => `
           <div class="tag-suggestion-row">
             <div>Merge <strong>${escapeHtml(s.tagB)}</strong> into <strong>${escapeHtml(s.tagA)}</strong>?</div>
@@ -5819,7 +5845,6 @@ function renderTagManager() {
               <button class="btn-ghost" data-suggest-dismiss="${escapeHtml(s.sig)}">Not now</button>
             </div>
           </div>`).join('')}
-      `}
     </div>` : '';
 
   const rows = TAG_MGR_TAB === 'active'
@@ -9233,6 +9258,57 @@ function renderLeadPickDropdown(who, title, groups, openKeySuffix) {
   return renderDropdownToggle(openKey, title, items, { blankWhenEmpty: false, closeOnPick: openKeySuffix === 'flag' });
 }
 
+// #454: consolidated replacement for the old per-row renderLeadPickDropdown
+// calls (Flag/Position/2nd Gender/Physique/Personality, each its own
+// click-to-open dropdown) -- her aesthetic overhaul asked for ALL of a
+// lead's attributes, custom Personality words included, flattened into one
+// always-visible pill list. Every pill keeps the exact same data-*-pick
+// attribute the existing generic click-delegation (wired in bindDetailPage)
+// already listens for, so toggling a pill here needs no new wiring at all --
+// only the markup changed. Custom Personality pills also carry the
+// tag-pool-chip-style data-pick-label + the live "pool" wrapper id so the
+// existing type-to-filter/Enter-to-add box still works unchanged.
+function renderLeadAttributePills(who, e) {
+  const groups = [];
+  if (!isSFW()) groups.push({ dataAttr: 'flag-pick', current: e[who].flag, options: FLAG_COLORS });
+  groups.push({ dataAttr: 'position-pick', current: e[who].position, options: LEAD_POSITIONS });
+  groups.push({ dataAttr: 'dynamic-pick', current: e[who].dynamic, options: LEAD_DYNAMICS });
+  groups.push({ dataAttr: 'bodytype-pick', current: e[who].bodyType, options: LEAD_BODY_TYPES });
+  groups.push({ dataAttr: 'temperament-pick', current: e[who].temperament, options: LEAD_TEMPERAMENTS });
+  groups.push({ dataAttr: 'archetype-pick', current: e[who].archetype, options: LEAD_ARCHETYPES });
+  groups.push({ dataAttr: 'energy-pick', current: e[who].energy, options: LEAD_ENERGY });
+
+  const pills = groups.map((g) => {
+    const arr = toPickArray(g.current);
+    return g.options.map((opt) => {
+      const value = typeof opt === 'string' ? opt : opt.value;
+      const label = typeof opt === 'string' ? capTag(opt) : opt.label;
+      const on = arr.includes(value);
+      return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
+    }).join('');
+  }).join('');
+
+  // #436: same hidden/deleted-word guard as before -- a hidden custom word
+  // still shows if it's the one currently applied to this lead, so an
+  // already-picked word never silently vanishes out from under her.
+  const customOptions = Array.from(CUSTOM_PERSONALITY_WORDS)
+    .filter((w) => !isHiddenTag(w) || toPickArray(e[who].customPersonality).includes(w))
+    .sort((a, b) => a.localeCompare(b));
+  const customArr = toPickArray(e[who].customPersonality);
+  const customPills = customOptions.map((w) => {
+    const on = customArr.includes(w);
+    return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(capTag(w))}</span>`;
+  }).join('');
+
+  return `<div class="lead-attr-pills">
+    ${pills}
+    <span id="personality-pool-${escapeHtml(who)}" style="display:contents">${customPills}</span>
+    <span class="lead-attr-add-wrap">
+      <input type="text" class="lead-attr-add-input" id="personality-input-${escapeHtml(who)}" data-personality-who="${escapeHtml(who)}" placeholder="+ add a word..." autocomplete="off">
+    </span>
+  </div>`;
+}
+
 function renderCharPhoto(photo) {
   return photo ? `<img src="${photo}" alt="">` : '📷';
 }
@@ -9614,25 +9690,33 @@ function renderDetail(e) {
   // never actually triggers for it; Status/Format/Style replace their old
   // "—" placeholder option with the same blank-when-empty her Flags rule
   // already established for this container.
-  const shelfSelect = renderDropdownToggle('stats-shelf', 'Shelf', SHELVES_READING.map((s) => ({
+  // #454: Shelf/Format/Playlist are now always-visible pill rows instead of
+  // click-to-open dropdowns (her aesthetic overhaul). Style dropdown is gone
+  // entirely -- B&W/Color are now plain tags under the Format tag-section
+  // (see TAG_SECTIONS/TAG_MGR_EXCLUDED_KEYS). Status + Overall rating moved
+  // out of Stats and into the Details panel (see topFieldsHtml below).
+  const shelfSelect = renderPillRow(SHELVES_READING.map((s) => ({
     value: s, label: shelfLabelForEntry(s, isReading), on: e.shelf === s, dataAttr: `data-shelf-pick="${escapeHtml(s)}"`,
-  })), { blankWhenEmpty: true, closeOnPick: true });
+  })));
 
-  // Media type dropdown (Manhwa/Manhua/Manga/Novel/Doujinshi/TV Show/Movie) —
+  // Media type pill row (Manhwa/Manhua/Manga/Novel/Doujinshi/TV Show/Movie) —
   // separate from e.format's Reading/Watching split.
-  const mediaFormatSelect = renderDropdownToggle('stats-format', 'Format', MEDIA_FORMATS.map((f) => ({
+  const mediaFormatSelect = renderPillRow(MEDIA_FORMATS.map((f) => ({
     value: f.value, label: f.label, on: e.mediaFormat === f.value, dataAttr: `data-format-pick="${escapeHtml(f.value)}"`,
-  })), { blankWhenEmpty: true, closeOnPick: true });
+  })));
 
-  // #402: Story Status and Style (B&W/Color) dropdowns for the Stats
-  // container, same shared component as shelfSelect/mediaFormatSelect above.
-  const statusSelect = renderDropdownToggle('stats-status', 'Story Status', ['WIP', 'Finished', 'Discontinued'].map((s) => ({
+  // #454: Story Status (relocated out of Stats) + Overall rating (relocated
+  // out of Stats), now living under the merge/delete buttons here instead.
+  // Status is a single-select pill row across one line, same 3 options as
+  // before (WIP/Finished/Discontinued), still backed by e.status and the
+  // same data-status-pick wiring.
+  const statusPillRow = renderPillRow(['WIP', 'Finished', 'Discontinued'].map((s) => ({
     value: s, label: s, on: e.status === s, dataAttr: `data-status-pick="${escapeHtml(s)}"`,
-  })), { blankWhenEmpty: true, closeOnPick: true });
-  const styleSelect = renderDropdownToggle('stats-style', 'Style', [
-    { value: 'bw', label: 'B&W', on: isBWStyle(e), dataAttr: 'data-style-pick="bw"' },
-    { value: 'color', label: 'Color', on: isColorStyle(e), dataAttr: 'data-style-pick="color"' },
-  ], { blankWhenEmpty: true, closeOnPick: true });
+  })));
+  const statusAndRatingHtml = `
+      <div class="field-row"><div class="stats-row-label" style="margin-bottom:6px;">Status</div>${statusPillRow}</div>
+      <div class="field-row"><div class="stats-row-label" style="margin-bottom:6px;">Overall</div><div class="rating-icons" data-rating="qualityRating">${renderRatingIcons(e.qualityRating, '❤️')}</div></div>
+    `;
 
   // Display vs. edit mode for the top fields (Title, Alt Title, Novel, Author,
   // Artist, Chapters/Seasons, Status) — toggled by the pencil icon.
@@ -9645,13 +9729,15 @@ function renderDetail(e) {
       <div class="field-row"><label>Artist</label><input type="text" id="edit-artist" value="${escapeHtml(e.artist || '')}"></div>
       <div class="field-row"><button class="ref-btn" style="width:100%;" data-merge-entry="${e.id}">🔀 Merge duplicate</button></div>
       <div class="field-row"><button class="ref-btn" style="width:100%;" data-delete-entry="${e.id}">✕ Delete this entry</button></div>
+      ${statusAndRatingHtml}
     ` : `
       <div class="field-row"><label>Title</label><input type="text" id="edit-title" value="${escapeHtml(e.title)}"></div>
       <div class="field-row"><label>Alt title</label><input type="text" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
       <div class="field-row"><button class="ref-btn" style="width:100%;" data-merge-entry="${e.id}">🔀 Merge duplicate</button></div>
       <div class="field-row"><button class="ref-btn" style="width:100%;" data-delete-entry="${e.id}">✕ Delete this entry</button></div>
+      ${statusAndRatingHtml}
     `;
-  
+
 
   const detailNeighbors = detailBrowseNeighbors(e.id);
 
@@ -9711,29 +9797,13 @@ function renderDetail(e) {
           <div class="panel-title" style="margin:0;">Stats</div>
         </div>
         <div class="stats-rows">
-        <!-- #402/#408: Shelf/Story Status/Format/Style/Flags all converted
-             from button rows to the same cyan dropdown pattern per her
-             request. -->
-        ${statsRowHtml('Shelf', 'stats-shelf', shelfSelect)}
-        ${statsRowHtml('Story Status', 'stats-status', statusSelect, 'stats-row-label-compact')}
-        ${statsRowHtml('Format', 'stats-format', mediaFormatSelect)}
-        ${statsRowHtml('Style', 'stats-style', styleSelect)}
+        <!-- #454: Shelf/Format/Playlist are now always-visible pill rows.
+             Story Status and Overall rating moved into the Details panel
+             (below merge/delete); Style dropdown is gone -- B&W/Color are
+             plain tags under the Format tag-section now. -->
+        ${statsPillRowHtml('Shelf', shelfSelect)}
+        ${statsPillRowHtml('Format', mediaFormatSelect)}
         ${statsCollectionRowHtml(e, 'playlist')}
-        <!-- #448: the old 10-category Rating panel (Overall/Visuals/Plot/
-             Ending/Romance/Smut/Crying/Laughing/WTF/Darkness) is shelved per
-             her request -- she's tracking reads with tags/playlists now, not
-             a rating system, and didn't want 9 of the 10 categories anymore.
-             Overall survives as this one row, moved up into Stats instead of
-             having its own panel -- same pink .stats-row-label + horizontal
-             rating-icons meter it always had (still backed by the same
-             qualityRating field, so nothing needed to migrate), just living
-             alongside Shelf/Format/Style now instead of under its own
-             "Rating" heading. The other 9 fields (visualsRating/plotRating/
-             endingRating/romanceRating/smutRating/cryRating/lolRating/
-             wtfRating/darknessRating) and every entry's existing saved
-             values are untouched -- only this panel's UI is gone, so
-             nothing is lost if she ever wants it back. -->
-        <div class="stats-row"><div class="stats-row-label">Overall</div><div class="stats-row-content"><div class="rating-icons" data-rating="qualityRating">${renderRatingIcons(e.qualityRating, '❤️')}</div></div></div>
         </div>
       </div>
 
@@ -9773,25 +9843,7 @@ function renderDetail(e) {
               <input type="file" accept="image/*" style="display:none" data-char-photo="uke">
             </label>
             <div class="notes-lead-buttons-v">
-              <div class="flag-picker-h">
-                ${!isSFW() ? renderLeadPickDropdown('uke', 'Flag', [{ options: FLAG_COLORS, current: e.uke.flag, dataAttr: 'flag-pick' }], 'flag') : ''}
-                ${renderLeadPickDropdown('uke', 'Position', [{ options: LEAD_POSITIONS, current: e.uke.position, dataAttr: 'position-pick' }], 'position')}
-              </div>
-              <div class="flag-picker-h">
-                ${renderLeadPickDropdown('uke', '2nd Gender', [{ options: LEAD_DYNAMICS, current: e.uke.dynamic, dataAttr: 'dynamic-pick' }], 'dynamic')}
-                ${renderLeadPickDropdown('uke', 'Physique', [{ options: LEAD_BODY_TYPES, current: e.uke.bodyType, dataAttr: 'bodytype-pick' }], 'bodytype')}
-              </div>
-              <div class="flag-picker-h">
-                ${renderLeadPickDropdown('uke', 'Personality', [
-                  { options: LEAD_TEMPERAMENTS, current: e.uke.temperament, dataAttr: 'temperament-pick' },
-                  { options: LEAD_ARCHETYPES, current: e.uke.archetype, dataAttr: 'archetype-pick' },
-                  { options: LEAD_ENERGY, current: e.uke.energy, dataAttr: 'energy-pick' },
-                  // #436: custom Personality words are a separate pool from the
-                  // regular tag hide/delete system, so they never got checked
-                  // against it -- hidden/deleted words were still showing up here.
-                  { options: Array.from(CUSTOM_PERSONALITY_WORDS).filter((w) => !isHiddenTag(w) || w === e.uke.customPersonality), current: e.uke.customPersonality, dataAttr: 'custompers-pick' },
-                ], 'personality')}
-              </div>
+              ${renderLeadAttributePills('uke', e)}
             </div>
           </div>
           <div class="notes-lead-col" data-flag="${e.semi.flag || ''}">
@@ -9805,22 +9857,7 @@ function renderDetail(e) {
               <input type="file" accept="image/*" style="display:none" data-char-photo="semi">
             </label>
             <div class="notes-lead-buttons-v">
-              <div class="flag-picker-h">
-                ${!isSFW() ? renderLeadPickDropdown('semi', 'Flag', [{ options: FLAG_COLORS, current: e.semi.flag, dataAttr: 'flag-pick' }], 'flag') : ''}
-                ${renderLeadPickDropdown('semi', 'Position', [{ options: LEAD_POSITIONS, current: e.semi.position, dataAttr: 'position-pick' }], 'position')}
-              </div>
-              <div class="flag-picker-h">
-                ${renderLeadPickDropdown('semi', '2nd Gender', [{ options: LEAD_DYNAMICS, current: e.semi.dynamic, dataAttr: 'dynamic-pick' }], 'dynamic')}
-                ${renderLeadPickDropdown('semi', 'Physique', [{ options: LEAD_BODY_TYPES, current: e.semi.bodyType, dataAttr: 'bodytype-pick' }], 'bodytype')}
-              </div>
-              <div class="flag-picker-h">
-                ${renderLeadPickDropdown('semi', 'Personality', [
-                  { options: LEAD_TEMPERAMENTS, current: e.semi.temperament, dataAttr: 'temperament-pick' },
-                  { options: LEAD_ARCHETYPES, current: e.semi.archetype, dataAttr: 'archetype-pick' },
-                  { options: LEAD_ENERGY, current: e.semi.energy, dataAttr: 'energy-pick' },
-                  { options: Array.from(CUSTOM_PERSONALITY_WORDS).filter((w) => !isHiddenTag(w) || w === e.semi.customPersonality), current: e.semi.customPersonality, dataAttr: 'custompers-pick' },
-                ], 'personality')}
-              </div>
+              ${renderLeadAttributePills('semi', e)}
             </div>
           </div>
         </div>
@@ -9905,24 +9942,6 @@ function needsReview(e) {
 function renderDatabase() {
   const rows = ALL_ENTRIES.slice().sort((a, b) => a.title.localeCompare(b.title));
   const dupCount = findDuplicateGroups().length;
-  // Semi/Uke flag columns drop out entirely for SFW accounts (the feature
-  // itself is hidden on the entry page, so there's never anything to show
-  // here) — the Smut column becomes "SFW" per her back-end-wording call,
-  // still backed by the same smutRating field either way.
-  const cols = ['Title', 'Format', 'Shelf', 'Author', 'Tags', ...(isSFW() ? [] : ['Semi Flag', 'Uke Flag']), isSFW() ? 'SFW' : 'Smut', 'Quality', 'Favorite', 'Notes'];
-  const trs = rows.map((e) => `
-    <tr>
-      <td>${escapeHtml(e.title)}</td>
-      <td>${e.format}</td>
-      <td>${escapeHtml(e.shelf)}</td>
-      <td>${escapeHtml(formatNames(e.author))}</td>
-      <td>${escapeHtml((e.tags || []).concat(e.customTags || []).filter((t) => !isHiddenTag(t)).join(', '))}</td>
-      ${isSFW() ? '' : `<td>${(e.semi && e.semi.flag) || ''}</td><td>${(e.uke && e.uke.flag) || ''}</td>`}
-      <td>${e.smutRating || 0}</td>
-      <td>${e.qualityRating || 0}</td>
-      <td>${e.favorite ? 'Yes' : ''}</td>
-      <td>${escapeHtml(notesToPlainText(e.notes))}</td>
-    </tr>`).join('');
 
   return `
     <div class="app-header">
@@ -9949,16 +9968,9 @@ function renderDatabase() {
           : `<button class="ref-btn" data-open-theme-picker="1">🎨 Choose your theme (one-time)</button>`}
         ${isAdmin() ? `<button class="ref-btn" data-preview-theme-picker="1">🔍 Preview new-user theme screen</button>` : ''}
         ${isAdmin() ? `<button class="ref-btn" data-preview-crossref-modal="1">🔍 Preview cross-reference popup</button>` : ''}
-        <div class="field-row">
-        <label>Page Background</label>
-        <div style="display:flex;gap:6px;flex-wrap:nowrap;width:100%;">
-          <button type="button" data-bg-mode-pick="cyan" class="chip ${BG_MODE === 'cyan' ? 'active' : ''}" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:12px;white-space:nowrap;">Cyan</button>
-          <button type="button" data-bg-mode-pick="purple" class="chip ${BG_MODE === 'purple' ? 'active' : ''}" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:12px;white-space:nowrap;">Purple</button>
-          <button type="button" data-bg-mode-pick="pink" class="chip ${BG_MODE === 'pink' ? 'active' : ''}" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:12px;white-space:nowrap;">Pink</button>
-          <button type="button" data-bg-mode-pick="grid" class="chip ${BG_MODE === 'grid' ? 'active' : ''}" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:12px;white-space:nowrap;">Grid</button>
-          <button type="button" data-bg-mode-pick="grid-blue" class="chip ${BG_MODE === 'grid-blue' ? 'active' : ''}" style="flex:1 1 0;min-width:0;padding:8px 2px;font-size:12px;white-space:nowrap;">Blue Grid</button>
-        </div>
-      </div>
+        <!-- #454: removed the Page Background color-picker chip row per her
+             aesthetic-overhaul instructions -- there's one fixed palette
+             now, not a user-selectable background. -->
       <div class="field-row">
         <label>Google Drive</label>
         <div style="display:flex;align-items:center;gap:8px;">
@@ -10003,18 +10015,13 @@ function renderDatabase() {
         `;
       })()}
       ${renderSettingsPanel()}
+      <!-- #454: the full export/import data table UI is gone per her
+           aesthetic-overhaul instructions -- just the two buttons remain. -->
       <div class="export-row">
         <button class="ref-btn" data-export-csv="1">⬇ Export CSV</button>
         <button class="ref-btn" data-import-csv="1">⬆ Import CSV</button>
         <input type="file" id="import-csv-file" accept=".csv,text/csv" style="display:none;">
         <span style="color:var(--text-dim);font-size:12.5px;align-self:center;">${rows.length} total entries</span>
-      </div>
-      <div class="search-bar" style="margin-bottom:10px;"><span>🔍</span><input type="search" id="db-search" placeholder="Filter table..."></div>
-      <div class="db-table-wrap">
-        <table class="db-table" id="db-table">
-          <thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead>
-          <tbody>${trs}</tbody>
-        </table>
       </div>
     </main>
     ${renderBottomNav('database')}
@@ -10025,25 +10032,28 @@ function renderDatabase() {
 // in Database mode, per user request — it was easy to forget the gear icon
 // existed at all, and this settings content (proxy URL, Get Info bookmarklet)
 // is squarely a "data cleanup tools" adjacent concern anyway.
+// #454: redesigned to match her Settings mockup -- one bold header LINE
+// holding both "Cross Reference Proxy URL" and the "Get Info" button label,
+// with everything else (the explanatory copy, setup steps) as plain,
+// non-bold text underneath. Same fields/behavior, just restyled.
 function renderSettingsPanel() {
   return `
     <div class="panel" style="margin-bottom:14px;">
       <div class="panel-title">⚙️ Settings</div>
-      
+      <div class="settings-bold-header">Cross Reference Proxy URL &nbsp;·&nbsp; Get Info</div>
       <div class="field-row">
-        <label>Cross-reference proxy URL (your Apps Script web app URL)</label>
+        <label>Your Apps Script web app URL</label>
         <input type="text" id="proxy-url-input" value="${escapeHtml(getProxyUrl())}" placeholder="https://script.google.com/macros/s/.../exec">
       </div>
-      <p style="font-size:11.5px;color:var(--text-dim);margin:0 0 12px;">This is only used when you tap "Cross-reference" on an entry — it fetches the Anime-Planet page server-side so the app can read the summary/cover. No reading data is ever sent out.</p>
+      <p style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 12px;">This is only used when you tap "Cross-reference" on an entry — it fetches the Anime-Planet page server-side so the app can read the summary/cover. No reading data is ever sent out.</p>
       <div style="border-top:1px solid var(--border);padding-top:12px;">
-        <div class="panel-title" style="margin-bottom:6px;">📋 Get Info button</div>
-        <p style="font-size:11.5px;color:var(--text-dim);margin:0 0 10px;">You'll only need this occasionally — mainly when adding a brand-new title, or when cleaning up entries in Database mode. It's a free workaround for when the automatic fetch fails.</p>
-        <p style="font-size:12px;font-weight:600;margin:0 0 4px;">Set up once:</p>
-        <p style="font-size:11.5px;color:var(--text-dim);margin:0 0 4px;"><strong>On a computer:</strong> drag this button up to your bookmarks bar. <a href="${bookmarkletHref()}" class="ref-btn" style="display:inline-block;text-decoration:none;">💾 Get Info</a></p>
-        <p style="font-size:11.5px;color:var(--text-dim);margin:0 0 8px;"><strong>On a phone:</strong> save any page as a bookmark, then open that bookmark's settings and paste the code below over its URL.</p>
+        <p style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 10px;">You'll only need the Get Info button occasionally — mainly when adding a brand-new title, or when cleaning up entries in Database mode. It's a free workaround for when the automatic fetch fails.</p>
+        <p style="font-weight:300;font-size:12px;margin:0 0 4px;">Set up once:</p>
+        <p style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 4px;">On a computer: drag this button up to your bookmarks bar. <a href="${bookmarkletHref()}" class="ref-btn" style="display:inline-block;text-decoration:none;">💾 Get Info</a></p>
+        <p style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 8px;">On a phone: save any page as a bookmark, then open that bookmark's settings and paste the code below over its URL.</p>
         <textarea readonly style="width:100%;height:60px;font-size:10px;font-family:monospace;" onclick="this.select()">${escapeHtml(bookmarkletHref())}</textarea>
-        <p style="font-size:12px;font-weight:600;margin:10px 0 4px;">Each time you need it:</p>
-        <ol style="font-size:11.5px;color:var(--text-dim);margin:0 0 0 18px;padding:0;">
+        <p style="font-weight:300;font-size:12px;margin:10px 0 4px;">Each time you need it:</p>
+        <ol style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 0 18px;padding:0;">
           <li>Open the title's page on Anime-Planet or MangaGo.</li>
           <li>Tap your "Get Info" bookmark.</li>
           <li>Come back to Yaoi Journal, open that entry, tap Cross-reference → Paste from clipboard.</li>
@@ -11534,7 +11544,7 @@ function attachRootHandlers() {
       const q = input.value.toLowerCase();
       const pool = root.querySelector('#personality-pool-' + who);
       if (!pool) return;
-      pool.querySelectorAll('.tag-pool-chip').forEach((chip) => {
+      pool.querySelectorAll('[data-pick-label]').forEach((chip) => {
         chip.style.display = (chip.getAttribute('data-pick-label') || '').includes(q) ? '' : 'none';
       });
     };
@@ -13785,6 +13795,15 @@ async function boot() {
   window.addEventListener('touchstart', (ev) => {
     const overlay = document.getElementById('overlay');
     if (overlay && overlay.classList.contains('open')) { startY = null; return; }
+    // #454: reported bug -- opening the Tags/Playlist/Personality dropdowns
+    // and trying to scroll their inner list took several attempts before it
+    // actually scrolled. Root cause: a .dd-panel's own .tag-pool has its own
+    // internal scroll (overflow-y:auto), same as a modal's internal list --
+    // but unlike a modal, it wasn't excluded from this pull-to-refresh
+    // tracker, so a downward drag starting inside one, while the page
+    // happened to be scrolled to the very top, got armed as a pull-to-
+    // refresh gesture instead of just scrolling the list underneath it.
+    if (ev.target.closest && ev.target.closest('.dd-panel, .tag-pool')) { startY = null; return; }
     if (window.scrollY > 0 || ev.touches.length !== 1) { startY = null; return; }
     startY = ev.touches[0].clientY;
     armed = false;
