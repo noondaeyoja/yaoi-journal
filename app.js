@@ -5756,6 +5756,19 @@ function isUnassignedTag(t) {
   const key = normalizeTagKey(t);
   if (TAG_SECTION_OVERRIDES[key] || TAG_SECTIONS[key]) return false;
   if (/^(green|red|black) ?flag/.test(key)) return false;
+  // #466: her reiteration -- "all tags across the app should be able to be
+  // viewed and managed from the tags menu item page." A personality
+  // preset/custom word with no explicit section override used to fall
+  // through to here and get classified "unassigned" at the TOP level, even
+  // though sectionForTag() already resolves it straight to Personality (see
+  // its own isPersonalityTagKey fallback just above). That mismatch meant
+  // renderTagManageBuckets() -- which checks isUnassignedTag() BEFORE ever
+  // calling sectionForTag() -- sorted it into the page's generic top-level
+  // Unassigned pile instead of into buckets['Personality'], so it never
+  // reached Personality's own "Unassigned" inner row (renderPersonalityBody)
+  // at all. Mirroring sectionForTag's Personality fallback here keeps the
+  // two checks in sync.
+  if (isPersonalityTagKey(key)) return false;
   return true;
 }
 // #362: Tag Manager parenthetical marker -- only for tags that are actually
@@ -14165,6 +14178,19 @@ async function boot() {
     // TAG_SECTION_OVERRIDES, CUSTOM_PERSONALITY_WORDS, the deleted-word
     // tombstones) has loaded above, and before the first render.
     await ensurePersonalityWordsPromoted().catch((err) => console.error('Personality word promotion failed:', err));
+    // #466: her catch -- "still seeing some tags in the personality dropdown
+    // on read item, but they're not showing up in the manage tags page."
+    // pruneUnusedCustomPersonalityWords() already exists for exactly this
+    // (see its own comment -- a custom word whose usage drops to zero used to
+    // sit in CUSTOM_PERSONALITY_WORDS forever, "invisible to Manage Tags and
+    // only discoverable by scrolling the Personality dropdown"), but it was
+    // only ever called reactively (unpicking a word, deleting an entry) --
+    // never as a sweep for orphans that already existed before today, or
+    // from edge cases it isn't wired into (merges, direct tag deletes, a
+    // word that predates this cleanup existing at all). Running it once here
+    // on every load catches those too; it's already designed to be a cheap
+    // no-op when there's nothing to prune.
+    await pruneUnusedCustomPersonalityWords().catch((err) => console.error('Personality word pruning failed:', err));
     const savedTagSectionCustomOrder = await idbGet(STORE_META, 'tagSectionCustomOrder');
     if (savedTagSectionCustomOrder && Array.isArray(savedTagSectionCustomOrder.value)) TAG_SECTION_CUSTOM_ORDER = savedTagSectionCustomOrder.value;
     const savedIgnoredSugg = await idbGet(STORE_META, 'ignoredTagSuggestions');
