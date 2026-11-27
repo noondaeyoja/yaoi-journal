@@ -1026,6 +1026,23 @@ async function applyMetaSnapshot(data) {
       await idbPut(STORE_META, { key: 'customTagSections', value: CUSTOM_TAG_SECTIONS });
     }
   }
+  // #456: same merge shape as customTagSections/tagSectionOverrides above,
+  // for the Personality bucket's own inner sections.
+  if (Array.isArray(data.personalitySubsections) && data.personalitySubsections.length) {
+    const have = new Set(PERSONALITY_SUBSECTIONS.map((s) => s.toLowerCase()));
+    const incoming = data.personalitySubsections.filter((s) => typeof s === 'string' && s.trim() && !have.has(s.trim().toLowerCase()));
+    if (incoming.length) {
+      PERSONALITY_SUBSECTIONS = [...PERSONALITY_SUBSECTIONS, ...incoming.map((s) => s.trim())];
+      changed = true;
+      await idbPut(STORE_META, { key: 'personalitySubsections', value: PERSONALITY_SUBSECTIONS });
+    }
+  }
+  if (data.personalityTagSubsection && typeof data.personalityTagSubsection === 'object') {
+    const merged = { ...PERSONALITY_TAG_SUBSECTION, ...data.personalityTagSubsection };
+    if (JSON.stringify(merged) !== JSON.stringify(PERSONALITY_TAG_SUBSECTION)) changed = true;
+    PERSONALITY_TAG_SUBSECTION = merged;
+    await idbPut(STORE_META, { key: 'personalityTagSubsection', value: PERSONALITY_TAG_SUBSECTION });
+  }
   // Manage Sections reorder (up/down arrows): last-write-wins rather than
   // merged, like tagSuggestionsCollapsed -- two different orderings can't be
   // meaningfully interleaved, and this only ever changes from a deliberate
@@ -3456,6 +3473,33 @@ let TAG_SECTION_OVERRIDES = {};
 // TAG_SECTION_ORDER directly) anywhere the full, current list of sections is
 // needed, so custom sections show up everywhere the built-ins do.
 let CUSTOM_TAG_SECTIONS = [];
+// #456: her request -- the Personality bucket in Manage Sections can have
+// its own named "inner sections" (e.g. "Occupation", "Relationship
+// Dynamics") that only exist within Personality, not as full top-level
+// Manage Sections buckets. PERSONALITY_SUBSECTIONS is the list of her
+// inner-section names (parallel to CUSTOM_TAG_SECTIONS); PERSONALITY_TAG_SUBSECTION
+// maps a tag's normalized key to the inner-section name it's been dragged
+// into -- a Personality tag not in this map just sits in that bucket's own
+// "Unassigned" pile, same idea as a never-before-seen tag in Manage Sections
+// generally.
+let PERSONALITY_SUBSECTIONS = [];
+let PERSONALITY_TAG_SUBSECTION = {};
+async function createPersonalitySubsection(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return false;
+  if (PERSONALITY_SUBSECTIONS.some((s) => s.toLowerCase() === trimmed.toLowerCase())) return false;
+  PERSONALITY_SUBSECTIONS.push(trimmed);
+  await idbPut(STORE_META, { key: 'personalitySubsections', value: PERSONALITY_SUBSECTIONS });
+  pushMetaField('personalitySubsections', PERSONALITY_SUBSECTIONS);
+  return true;
+}
+async function setPersonalityTagSubsection(name, subsection) {
+  const key = normalizeTagKey(name);
+  if (subsection) PERSONALITY_TAG_SUBSECTION[key] = subsection;
+  else delete PERSONALITY_TAG_SUBSECTION[key];
+  await idbPut(STORE_META, { key: 'personalityTagSubsection', value: PERSONALITY_TAG_SUBSECTION });
+  pushMetaField('personalityTagSubsection', PERSONALITY_TAG_SUBSECTION);
+}
 // Her own drag-free reordering of the Manage Sections buckets (built-in +
 // custom), via the up/down arrows on each section header. null/empty means
 // "use the default order" (built-ins in their original order, then any
@@ -3501,11 +3545,28 @@ async function setSuggestionsCollapsed(collapsed) {
 let HOME_COLLAPSED_SECTIONS = new Set();
 let HOME_EXPANDED_SECTIONS = new Set();
 const HOME_SECTION_CAP = 12;
+// #455: her follow-up feedback -- every homepage section (Recents, each
+// Shelf row, Playlists) goes back to a one-item-visible carousel with side
+// arrows instead of the multi-card grid + "Show all" button. Current index
+// remembered per-row here (not persisted -- resets on reload, same as the
+// old HOME_EXPANDED_SECTIONS expansion state did).
+let HOME_CAROUSEL_INDEX = {};
 document.addEventListener('click', (ev) => {
   const b = ev.target && ev.target.closest && ev.target.closest('[data-home-show-all]');
   if (!b) return;
   ev.preventDefault();
   HOME_EXPANDED_SECTIONS.add(b.getAttribute('data-home-show-all'));
+  if (STATE.view === 'home') renderHomeInPlace();
+});
+document.addEventListener('click', (ev) => {
+  const prevBtn = ev.target && ev.target.closest && ev.target.closest('[data-carousel-home-prev]');
+  const nextBtn = ev.target && ev.target.closest && ev.target.closest('[data-carousel-home-next]');
+  const b = prevBtn || nextBtn;
+  if (!b) return;
+  ev.preventDefault();
+  const rowId = b.getAttribute(prevBtn ? 'data-carousel-home-prev' : 'data-carousel-home-next');
+  const cur = HOME_CAROUSEL_INDEX[rowId] || 0;
+  HOME_CAROUSEL_INDEX[rowId] = cur + (prevBtn ? -1 : 1);
   if (STATE.view === 'home') renderHomeInPlace();
 });
 async function toggleHomeSectionCollapsed(rowId) {
@@ -3767,6 +3828,29 @@ const COMBO_TAG_UNIVERSE = (() => {
   });
   return out;
 })();
+// #456: her "they should be like any other hyperlinked tag. they are now
+// tags" correction -- Temperament/Archetype/Energy/custom words already
+// sync as standalone tags (syncPersonalityTags above), but Position/Body
+// Type/Dynamic previously only ever existed as CROSSED combo tags ("Muscle
+// Top", never bare "Top"). For the Personality container's fixed pills to
+// behave like every other hyperlinked tag -- including linking to "every
+// entry with this tag" -- each bare value needs to be a real tag too, same
+// shape as the combos just above.
+const STANDALONE_ATTR_TAG_UNIVERSE = (() => {
+  const out = [];
+  LEAD_POSITIONS.forEach((v) => out.push(comboPositionLabel(v)));
+  LEAD_BODY_TYPES.forEach((v) => out.push(comboBodyTypeLabel(v)));
+  LEAD_DYNAMICS.forEach((v) => out.push(comboDynamicLabel(v)));
+  return out;
+})();
+function leadStandaloneAttrTags(lead) {
+  const out = new Set();
+  if (!lead) return out;
+  toPickArray(lead.position).forEach((v) => out.add(comboPositionLabel(v)));
+  toPickArray(lead.bodyType).forEach((v) => out.add(comboBodyTypeLabel(v)));
+  toPickArray(lead.dynamic).forEach((v) => out.add(comboDynamicLabel(v)));
+  return out;
+}
 // Every combo tag ONE lead's current Position/Body Type/Dynamic/Flag picks
 // imply. Position/bodyType/dynamic are multi-select arrays (#397/#398), so
 // this is every value crossed against every other value currently picked --
@@ -3794,9 +3878,13 @@ function leadComboTags(lead) {
 // longer applies to either lead, adds any that now do. Call after any
 // change to either lead's position/bodyType/dynamic/flag.
 function syncComboTags(e) {
-  const target = new Set([...leadComboTags(e.semi), ...leadComboTags(e.uke)]);
+  const target = new Set([
+    ...leadComboTags(e.semi), ...leadComboTags(e.uke),
+    ...leadStandaloneAttrTags(e.semi), ...leadStandaloneAttrTags(e.uke),
+  ]);
+  const managedUniverse = [...COMBO_TAG_UNIVERSE, ...STANDALONE_ATTR_TAG_UNIVERSE];
   e.customTags = (e.customTags || []).filter((t) => {
-    const isManaged = COMBO_TAG_UNIVERSE.some((u) => u.toLowerCase() === t.toLowerCase());
+    const isManaged = managedUniverse.some((u) => u.toLowerCase() === t.toLowerCase());
     if (!isManaged) return true;
     return Array.from(target).some((tn) => tn.toLowerCase() === t.toLowerCase());
   });
@@ -4106,31 +4194,43 @@ function renderCoverCard(e, reviewMode) {
 // Homepage shelf/suggested-matches sections — the header is a toggle (tap
 // to expand/collapse, state remembered per-row in HOME_COLLAPSED_SECTIONS,
 // synced like every other UI toggle in the app), same idea as the "Hide
-// Filters" toggle above the filter panel. No more horizontal-scroll carousel
-// with side arrows — opening a section shows every item in that category as
-// a full grid, same layout the search/filtered results view already uses.
+// Filters" toggle above the filter panel. #455: her follow-up feedback --
+// back to a one-item-visible carousel with side arrows to scroll through a
+// section's contents, instead of the multi-card grid + "Show all" button.
 function homeSectionHtml(rowId, title, count, innerHtml) {
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
-  // Arrays are capped to the first HOME_SECTION_CAP covers with a Show all
-  // button (keeps the homepage light); strings render as-is.
-  let inner = innerHtml;
-  let moreBtn = '';
-  if (Array.isArray(innerHtml)) {
-    if (!HOME_EXPANDED_SECTIONS.has(rowId) && innerHtml.length > HOME_SECTION_CAP) {
-      inner = innerHtml.slice(0, HOME_SECTION_CAP).join('');
-      moreBtn = `<button type="button" class="home-show-all-btn" data-home-show-all="${rowId}" style="display:block;margin:12px auto 4px;padding:8px 18px;font-weight:700;cursor:pointer;">Show all (${innerHtml.length})</button>`;
-    } else {
-      inner = innerHtml.join('');
-    }
-  }
+  const body = Array.isArray(innerHtml) ? homeCarouselBodyHtml(rowId, innerHtml) : `<div class='cover-grid'>${innerHtml}</div>`;
   return `
     <div class='panel home-section-panel'>
       <div class='panel-title-row home-section-title' data-toggle-home-section='${rowId}' style='cursor:pointer;'>
         <div class='panel-title'><span class='home-section-chevron'>${collapsed ? '▸' : '▾'}</span> ${escapeHtml(title)} <span style='opacity:.7;font-weight:600;'>(${count})</span></div>
       </div>
       <div class='home-section-body ${collapsed ? 'collapsed' : ''}' id='${rowId}'>
-        <div class='cover-grid'>${inner}</div>${moreBtn}
+        ${body}
       </div>
+    </div>`;
+}
+// #455: shared single-item carousel body used by every homepage section
+// (Recents, each Shelf row, Playlists via collectionRowHtml below) -- one
+// line item visible at a time, with left/right arrows to step through the
+// rest of that section's contents. extraHtml (the Playlist "+ Add a read"
+// tile) renders beside the arrows, outside the scrolling item itself, so
+// it's always reachable without having to arrow all the way through.
+function homeCarouselBodyHtml(rowId, items, extraHtml) {
+  if (!items.length) return `<div class="home-carousel-row">${extraHtml || ''}</div>`;
+  let idx = HOME_CAROUSEL_INDEX[rowId] || 0;
+  if (idx > items.length - 1) idx = items.length - 1;
+  if (idx < 0) idx = 0;
+  HOME_CAROUSEL_INDEX[rowId] = idx;
+  return `
+    <div class="home-carousel-wrap">
+      <div class="home-carousel-row">
+        ${extraHtml || ''}
+        <button type="button" class="home-carousel-arrow" data-carousel-home-prev="${rowId}" ${idx <= 0 ? 'disabled' : ''}>‹</button>
+        <div class="home-carousel-viewport">${items[idx]}</div>
+        <button type="button" class="home-carousel-arrow" data-carousel-home-next="${rowId}" ${idx >= items.length - 1 ? 'disabled' : ''}>›</button>
+      </div>
+      ${items.length > 1 ? `<div class="home-carousel-counter">${idx + 1} / ${items.length}</div>` : ''}
     </div>`;
 }
 
@@ -4366,6 +4466,14 @@ function collectionRowHtml(c) {
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
   const members = collectionMembers(c);
   const icon = c.id === 'sys-favorites' ? '💜' : c.id === 'sys-artwork' ? '🎨' : c.id === 'sys-funny' ? '😂' : c.id === 'sys-onhd' ? '💾' : c.id === 'sys-hentai' ? '💦' : '📜';
+  // #455: same carousel treatment as every other homepage section -- the
+  // "+ Add a read" tile stays pinned beside the arrows (a fixed, always-
+  // reachable action) rather than being one of the items she has to arrow
+  // through.
+  const addTile = `<div class="cover-card coll-add-tile home-carousel-add" data-coll-add-read="${escapeHtml(c.id)}" title="Add a read">
+      <div class="cover-thumb coll-add-thumb"><span>＋</span></div>
+      <div class="cover-title">Add a read</div>
+    </div>`;
   return `
     <div class='panel home-section-panel coll-panel'>
       <div class='panel-title-row home-section-title' data-toggle-home-section='${rowId}' style='cursor:pointer;'>
@@ -4373,7 +4481,7 @@ function collectionRowHtml(c) {
         <button type='button' class='coll-open-btn' data-coll-open='${escapeHtml(c.id)}'>Open ›</button>
       </div>
       <div class='home-section-body ${collapsed ? 'collapsed' : ''}' id='${rowId}'>
-        <div class='cover-grid'>${collAddTileHtml(c)}${members.map((e) => renderCoverCard(e)).join('')}</div>
+        ${homeCarouselBodyHtml(rowId, members.map((e) => renderCoverCard(e)), addTile)}
       </div>
     </div>`;
 }
@@ -5025,6 +5133,11 @@ const TAG_SECTIONS = {
   'adultcouples': 'Couple', 'agegap': 'Couple', 'awesomesidecouple': 'Couple', 'bara': 'Couple',
   'baseball': 'Couple', 'bodyguards': 'Couple', 'boxing': 'Couple', 'ceosecretaryrelationship': 'Couple',
   'carracer': 'Couple', 'childhoodfriends': 'Couple', 'contractmarriage': 'Couple', 'copcriminalpairing': 'Couple',
+  // #456: her "they are now tags" correction -- Position/Body Type/Dynamic's
+  // bare single-value labels ("Top", "Muscle", "Alpha", ...) now sync as
+  // standalone tags too (see leadStandaloneAttrTags/syncComboTags below), so
+  // they need a home same as the "Muscle Top"-style combos just above.
+  'top': 'Couple', 'bottom': 'Couple', 'muscle': 'Couple', 'twink': 'Couple', 'alpha': 'Couple', 'omega': 'Couple',
   'coworkers': 'Couple', 'crazybottom': 'Couple', 'enemiestolovers': 'Couple', 'fallingforthemark': 'Couple',
   'fatedlovers': 'Couple', 'forcedproximity': 'Couple', 'friendstolovers': 'Couple', 'genderbender': 'Couple',
   'idols': 'Couple', 'interspeciesrelationship': 'Couple', 'mafia': 'Couple', 'masterservantrelationship': 'Couple',
@@ -5666,6 +5779,11 @@ const TAG_MGR_EXCLUDED_KEYS = new Set([
 // whichever bucket it currently resolves to via sectionForTag(). Dropping
 // a chip on a different bucket calls setTagSectionOverride() (wired below
 // in the drag/drop handlers) and re-renders.
+// #455: her feedback -- the "manage tags" section display (header + wrapped
+// pill chips + divider between sections) is a distinct look reserved for
+// THIS page only -- the per-entry Tags/Personality containers keep their own
+// flat/pill treatments (.tag-section-tags-flat etc.), this is a new one
+// scoped to .tag-manage-section so it never leaks anywhere else.
 function renderTagManageBuckets() {
   const counts = allTagCounts();
   const names = Object.keys(counts)
@@ -5676,30 +5794,74 @@ function renderTagManageBuckets() {
   const unassigned = [];
   names.forEach((t) => { if (isUnassignedTag(t)) unassigned.push(t); else buckets[sectionForTag(t)].push(t); });
   const sectionOrder = tagSectionOrder();
+  const chipHtml = (t) => `<div class="tag-chip readonly manage-drag-chip" draggable="true" data-manage-tag="${escapeHtml(t)}" title="Drag to move to a different section, or click for hide/merge/rename/delete">${escapeHtml(capTag(t))}</div>`;
+  const sectionBlock = (headerInnerHtml, tagsHtml, dropzoneKey, isLast, extraHtml) => `
+    <div class="tag-manage-section">
+      <div class="tag-manage-section-header">${headerInnerHtml}</div>
+      <div class="tag-manage-section-tags ${dropzoneKey ? 'tag-manage-drop-zone' : ''}" ${dropzoneKey ? `data-manage-dropzone="${escapeHtml(dropzoneKey)}"` : ''}>
+        ${tagsHtml || '<span style="color:var(--text-dim);font-size:12.5px;">Nothing here yet.</span>'}
+      </div>
+      ${extraHtml || ''}
+      ${isLast ? '' : '<div class="tag-manage-section-divider"></div>'}
+    </div>`;
+  // #456: her request -- the Personality bucket gets its own nested inner
+  // sections (PERSONALITY_SUBSECTIONS), each a smaller drop zone within the
+  // bigger Personality block, plus a "+ Inner Section" button to create more.
+  // A Personality tag not yet filed into one of her inner sections shows in
+  // its own "Unassigned" sub-row -- same idea as the top-level Unassigned
+  // bucket above, just scoped to this one section.
+  const renderPersonalityBody = (tags) => {
+    const byInner = {};
+    const innerUnassigned = [];
+    tags.forEach((t) => {
+      const inner = PERSONALITY_TAG_SUBSECTION[normalizeTagKey(t)];
+      if (inner && PERSONALITY_SUBSECTIONS.some((s) => s.toLowerCase() === inner.toLowerCase())) {
+        (byInner[inner] = byInner[inner] || []).push(t);
+      } else innerUnassigned.push(t);
+    });
+    return `
+      <div class="tag-manage-inner-sections">
+        <div class="tag-manage-inner-section">
+          <div class="tag-manage-inner-title">Unassigned (${innerUnassigned.length})</div>
+          <div class="tag-manage-section-tags tag-manage-drop-zone" data-manage-dropzone="Personality">
+            ${innerUnassigned.map(chipHtml).join('') || '<span style="color:var(--text-dim);font-size:12.5px;">Nothing here yet.</span>'}
+          </div>
+        </div>
+        ${PERSONALITY_SUBSECTIONS.map((inner) => `
+          <div class="tag-manage-inner-section">
+            <div class="tag-manage-inner-title">${escapeHtml(inner)}</div>
+            <div class="tag-manage-section-tags tag-manage-drop-zone" data-manage-dropzone="personality::${escapeHtml(inner)}">
+              ${(byInner[inner] || []).map(chipHtml).join('') || '<span style="color:var(--text-dim);font-size:12.5px;">Drag tags here</span>'}
+            </div>
+          </div>`).join('')}
+      </div>
+      <button class="ref-btn" data-create-inner-section="1" style="margin-top:10px;">➕ Inner Section</button>`;
+  };
   return `
     <div style="color:var(--text-dim);font-size:12px;margin-bottom:10px;">
       Drag a tag into a different bucket to move it to that section. Use the arrows to reorder the sections themselves. Changes save automatically and sync across devices.
     </div>
     <div class="tag-manage-buckets">
-      ${unassigned.length ? `
-        <div class="tag-section-row">
-          <div class="tag-section-header">Unassigned (${unassigned.length}) — sort these into a section</div>
-          <div class="tag-section-tags">
-            ${unassigned.map((t) => `<div style="display:inline-flex;align-items:center;gap:6px;margin:0 8px 8px 0;"><div class="tag-chip readonly manage-drag-chip" draggable="true" data-manage-tag="${escapeHtml(t)}" title="Drag to a section, or click for hide/merge/rename/delete">${escapeHtml(capTag(t))}</div></div>`).join('')}
-          </div>
-        </div>` : ''}
-      ${sectionOrder.map((sec, idx) => `
-        <div class="tag-section-row">
-          <div class="tag-section-header tag-section-header-manage">
-            <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
-            <span class="tag-section-name">${escapeHtml(sec)}</span>
-            <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>
-          </div>
-          <div class="tag-section-tags tag-manage-drop-zone" data-manage-dropzone="${sec}">
-            ${buckets[sec].map((t) => `<div class="tag-chip readonly manage-drag-chip" draggable="true" data-manage-tag="${escapeHtml(t)}" title="Drag to move to a different section, or click for hide/merge/rename/delete">${escapeHtml(capTag(t))}</div>`).join('')}
-          </div>
-        </div>
-      `).join('')}
+      ${unassigned.length ? sectionBlock(
+        `<span class="tag-manage-section-title">Unassigned (${unassigned.length}) — sort these into a section</span>`,
+        unassigned.map(chipHtml).join(''), null, false,
+      ) : ''}
+      ${sectionOrder.map((sec, idx) => sec === 'Personality'
+        ? `<div class="tag-manage-section">
+            <div class="tag-manage-section-header">
+              <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
+              <span class="tag-manage-section-title">${escapeHtml(sec)}</span>
+              <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>
+            </div>
+            ${renderPersonalityBody(buckets[sec])}
+            ${idx === sectionOrder.length - 1 ? '' : '<div class="tag-manage-section-divider"></div>'}
+          </div>`
+        : sectionBlock(
+          `<button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
+           <span class="tag-manage-section-title">${escapeHtml(sec)}</span>
+           <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>`,
+          buckets[sec].map(chipHtml).join(''), sec, idx === sectionOrder.length - 1,
+        )).join('')}
     </div>
     <button class="ref-btn" data-create-section="1" style="margin-top:12px;">➕ New Section</button>`;
 }
@@ -9269,24 +9431,38 @@ function renderLeadPickDropdown(who, title, groups, openKeySuffix) {
 // tag-pool-chip-style data-pick-label + the live "pool" wrapper id so the
 // existing type-to-filter/Enter-to-add box still works unchanged.
 function renderLeadAttributePills(who, e) {
-  const groups = [];
-  if (!isSFW()) groups.push({ dataAttr: 'flag-pick', current: e[who].flag, options: FLAG_COLORS });
-  groups.push({ dataAttr: 'position-pick', current: e[who].position, options: LEAD_POSITIONS });
-  groups.push({ dataAttr: 'dynamic-pick', current: e[who].dynamic, options: LEAD_DYNAMICS });
-  groups.push({ dataAttr: 'bodytype-pick', current: e[who].bodyType, options: LEAD_BODY_TYPES });
-  groups.push({ dataAttr: 'temperament-pick', current: e[who].temperament, options: LEAD_TEMPERAMENTS });
-  groups.push({ dataAttr: 'archetype-pick', current: e[who].archetype, options: LEAD_ARCHETYPES });
-  groups.push({ dataAttr: 'energy-pick', current: e[who].energy, options: LEAD_ENERGY });
+  // #456: her correction -- "they should be like any other hyperlinked tag.
+  // they are now tags." The fixed Position/Body Type/Dynamic/Temperament/
+  // Archetype/Energy presets now get the exact same closed/open treatment
+  // the custom Personality words already got in #455 and the Tags container
+  // got in #456: collapsed to one dot-separated line of teal hyperlink text
+  // (linking to every entry with that value, via the same data-tagmgr-view
+  // nav Tags uses) while idle, and a single combined pool of active/inactive
+  // pills -- grouped by attribute -- while the "+ Edit" toggle is open.
+  // Flag stays a separate always-visible pill: it's a single NSFW-only status
+  // marker, not a multi-pick attribute with its own "view all entries" page.
+  // #456: Position/Body Type/Dynamic's displayed label must match the exact
+  // standalone tag string syncComboTags()/leadStandaloneAttrTags() writes to
+  // e.customTags (comboPositionLabel/comboBodyTypeLabel/comboDynamicLabel --
+  // notably "buff" -> "Muscle", not a capitalized "Buff"), or the hyperlink
+  // text and the data-tagmgr-view navigation target would silently diverge.
+  const groups = [
+    { key: 'position', dataAttr: 'position-pick', label: 'Position', current: e[who].position, options: LEAD_POSITIONS, labelFn: comboPositionLabel },
+    { key: 'dynamic', dataAttr: 'dynamic-pick', label: 'Dynamic', current: e[who].dynamic, options: LEAD_DYNAMICS, labelFn: comboDynamicLabel },
+    { key: 'bodyType', dataAttr: 'bodytype-pick', label: 'Body Type', current: e[who].bodyType, options: LEAD_BODY_TYPES, labelFn: comboBodyTypeLabel },
+    { key: 'temperament', dataAttr: 'temperament-pick', label: 'Temperament', current: e[who].temperament, options: LEAD_TEMPERAMENTS, labelFn: capTag },
+    { key: 'archetype', dataAttr: 'archetype-pick', label: 'Archetype', current: e[who].archetype, options: LEAD_ARCHETYPES, labelFn: capTag },
+    { key: 'energy', dataAttr: 'energy-pick', label: 'Energy', current: e[who].energy, options: LEAD_ENERGY, labelFn: (opt) => opt.label },
+  ];
+  const valueForOpt = (opt) => (typeof opt === 'string' ? opt : opt.value);
 
-  const pills = groups.map((g) => {
-    const arr = toPickArray(g.current);
-    return g.options.map((opt) => {
-      const value = typeof opt === 'string' ? opt : opt.value;
-      const label = typeof opt === 'string' ? capTag(opt) : opt.label;
-      const on = arr.includes(value);
-      return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
+  const flagPill = !isSFW() ? (() => {
+    const arr = toPickArray(e[who].flag);
+    return FLAG_COLORS.map((opt) => {
+      const on = arr.includes(opt);
+      return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-flag-pick="${who}:${escapeHtml(opt)}">${escapeHtml(capTag(opt))}</span>`;
     }).join('');
-  }).join('');
+  })() : '';
 
   // #436: same hidden/deleted-word guard as before -- a hidden custom word
   // still shows if it's the one currently applied to this lead, so an
@@ -9295,18 +9471,57 @@ function renderLeadAttributePills(who, e) {
     .filter((w) => !isHiddenTag(w) || toPickArray(e[who].customPersonality).includes(w))
     .sort((a, b) => a.localeCompare(b));
   const customArr = toPickArray(e[who].customPersonality);
-  const customPills = customOptions.map((w) => {
-    const on = customArr.includes(w);
-    return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(capTag(w))}</span>`;
+
+  const addKey = `lead-attr-add:${who}`;
+  const isAddOpen = OPEN_DROPDOWN_ID === addKey;
+
+  // Closed state: one combined dot-separated hyperlink line, in a fixed
+  // attribute order, across every group plus the custom words.
+  const activeLinks = [];
+  groups.forEach((g) => {
+    const arr = toPickArray(g.current);
+    g.options.forEach((opt) => {
+      const value = valueForOpt(opt);
+      if (arr.includes(value)) activeLinks.push(g.labelFn(opt));
+    });
+  });
+  customOptions.forEach((w) => { if (customArr.includes(w)) activeLinks.push(w); });
+  const activeLinksHtml = activeLinks.map((label) => `<span class="tag-hyperlink" data-tagmgr-view="${escapeHtml(label)}">${escapeHtml(capTag(label))}</span>`).join(' · ');
+  const activeLinksRow = activeLinksHtml ? `<div class="tag-hyperlink-row">${activeLinksHtml}</div>` : '<div class="tag-hyperlink-row" style="color:var(--text-dim);">No tags yet.</div>';
+
+  // Open state: one combined pool, grouped by attribute, matching the
+  // #detail-tag-pool / custom-word pool look (teal/filled = active).
+  const groupSectionsHtml = groups.map((g) => {
+    const arr = toPickArray(g.current);
+    const chips = g.options.map((opt) => {
+      const value = valueForOpt(opt);
+      const label = g.labelFn(opt);
+      const on = arr.includes(value);
+      return `<span class="tag-pool-chip ${on ? 'active' : ''}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
+    }).join('');
+    return `<div class="tag-pool-section" data-tag-pool-section="${escapeHtml(g.label)}">
+        <div class="tag-pool-section-divider">${escapeHtml(g.label)}</div>
+        ${chips}
+      </div>`;
   }).join('');
+  const customChips = customOptions.map((w) => `<span class="tag-pool-chip ${customArr.includes(w) ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(capTag(w))}</span>`).join('');
+  const customSectionHtml = `<div class="tag-pool-section" data-tag-pool-section="Custom">
+      <div class="tag-pool-section-divider">Custom</div>
+      <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Type a word and press Enter..." autocomplete="off"></div>
+      ${customChips || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No words yet.</div>'}
+    </div>`;
+
+  const addToggleHtml = `<span class="dd-wrap lead-attr-add-wrap">
+      <button type="button" class="lead-attr-pill lead-attr-add-chip" data-dd-toggle="${escapeHtml(addKey)}">+ Edit</button>
+      ${isAddOpen ? `<div class="dd-panel">
+        <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}${customSectionHtml}</div>
+      </div>` : ''}
+    </span>`;
 
   return `<div class="lead-attr-pills">
-    ${pills}
-    <span id="personality-pool-${escapeHtml(who)}" style="display:contents">${customPills}</span>
-    <span class="lead-attr-add-wrap">
-      <input type="text" class="lead-attr-add-input" id="personality-input-${escapeHtml(who)}" data-personality-who="${escapeHtml(who)}" placeholder="+ add a word..." autocomplete="off">
-    </span>
-  </div>`;
+    ${addToggleHtml}
+    ${flagPill}
+  </div>${!isAddOpen ? activeLinksRow : ''}`;
 }
 
 function renderCharPhoto(photo) {
@@ -9513,8 +9728,17 @@ function renderTagChipsInline(e) {
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(TAG_ADD_ALL_KEY)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? renderTagAddPanelForSection(e, null) : ''}
     </div>`;
-  const chips = all.map(({ t, custom }) => `<div class="tag-chip readonly ${custom ? 'custom' : ''}" data-remove-tag="${escapeHtml(t)}" title="Click to remove">${escapeHtml(capTag(t))}</div>`).join('');
-  const flatRow = `<div class="tag-section-tags tag-section-tags-flat">${chips || '<span style="color:var(--text-dim);font-size:12.5px;">No tags yet.</span>'}</div>`;
+  // #456: her follow-up feedback -- while the add-tag dropdown is open, the
+  // pool below already shows every tag as a pill (teal/filled = applied,
+  // white/outline = not -- #detail-tag-pool .tag-pool-chip.active), so no
+  // separate applied-chip row is needed here. Once it's closed, applied
+  // tags settle into a plain dot-separated line of teal hyperlink text
+  // (reusing the Manage Tags "view entries with this tag" navigation --
+  // [data-tagmgr-view], wired globally in attachRootHandlers) instead of
+  // pill chips -- her reference look for the "final" resting display.
+  if (isAddOpen) return addRow;
+  const links = all.map(({ t }) => `<span class="tag-hyperlink" data-tagmgr-view="${escapeHtml(t)}">${escapeHtml(capTag(t))}</span>`).join(' · ');
+  const flatRow = `<div class="tag-hyperlink-row">${links || '<span style="color:var(--text-dim);font-size:12.5px;">No tags yet.</span>'}</div>`;
   return addRow + flatRow;
 }
 
@@ -12569,10 +12793,25 @@ function attachRootHandlers() {
       ev.preventDefault();
       zone.classList.remove('drag-over');
       const tagName = ev.dataTransfer.getData('text/plain');
-      const section = zone.getAttribute('data-manage-dropzone');
-      if (!tagName || !section || (sectionForTag(tagName) === section && !isUnassignedTag(tagName))) return;
-      await setTagSectionOverride(tagName, section);
-      showToast(`Moved "${capTag(tagName)}" to ${section}`);
+      const dropzone = zone.getAttribute('data-manage-dropzone');
+      if (!tagName || !dropzone) return;
+      // #456: a compound "personality::<inner section>" dropzone moves the
+      // tag into Personality (if it isn't already there) AND files it under
+      // that inner section; the plain "Personality" dropzone (its own
+      // Unassigned-within-Personality pile) clears any inner-section tag.
+      // Any other top-level dropzone clears a stale inner-section tag too,
+      // so a tag dragged out of Personality doesn't silently keep one.
+      if (dropzone.startsWith('personality::')) {
+        const inner = dropzone.slice('personality::'.length);
+        await setTagSectionOverride(tagName, 'Personality');
+        await setPersonalityTagSubsection(tagName, inner);
+        showToast(`Moved "${capTag(tagName)}" to Personality → ${inner}`);
+      } else {
+        if (sectionForTag(tagName) === dropzone && !isUnassignedTag(tagName) && !PERSONALITY_TAG_SUBSECTION[normalizeTagKey(tagName)]) return;
+        await setTagSectionOverride(tagName, dropzone);
+        await setPersonalityTagSubsection(tagName, null);
+        showToast(`Moved "${capTag(tagName)}" to ${dropzone}`);
+      }
       keepTagSearch();
       render();
     });
@@ -12591,6 +12830,16 @@ function attachRootHandlers() {
     const ok = await createTagSection(name);
     if (!ok) { showToast(`"${name.trim()}" already exists`); return; }
     showToast(`Created section "${name.trim()}"`);
+    keepTagSearch();
+    render();
+  };
+  const createInnerSectionBtn = root.querySelector('[data-create-inner-section]');
+  if (createInnerSectionBtn) createInnerSectionBtn.onclick = async () => {
+    const name = prompt('Name the new inner section (within Personality):');
+    if (!name || !name.trim()) return;
+    const ok = await createPersonalitySubsection(name);
+    if (!ok) { showToast(`"${name.trim()}" already exists`); return; }
+    showToast(`Created inner section "${name.trim()}"`);
     keepTagSearch();
     render();
   };
@@ -13626,6 +13875,10 @@ async function boot() {
     }
     const savedCustomTagSections = await idbGet(STORE_META, 'customTagSections');
     if (savedCustomTagSections && Array.isArray(savedCustomTagSections.value)) CUSTOM_TAG_SECTIONS = savedCustomTagSections.value;
+    const savedPersonalitySubsections = await idbGet(STORE_META, 'personalitySubsections');
+    if (savedPersonalitySubsections && Array.isArray(savedPersonalitySubsections.value)) PERSONALITY_SUBSECTIONS = savedPersonalitySubsections.value;
+    const savedPersonalityTagSubsection = await idbGet(STORE_META, 'personalityTagSubsection');
+    if (savedPersonalityTagSubsection && savedPersonalityTagSubsection.value && typeof savedPersonalityTagSubsection.value === 'object') PERSONALITY_TAG_SUBSECTION = savedPersonalityTagSubsection.value;
     const savedTagSectionCustomOrder = await idbGet(STORE_META, 'tagSectionCustomOrder');
     if (savedTagSectionCustomOrder && Array.isArray(savedTagSectionCustomOrder.value)) TAG_SECTION_CUSTOM_ORDER = savedTagSectionCustomOrder.value;
     const savedIgnoredSugg = await idbGet(STORE_META, 'ignoredTagSuggestions');

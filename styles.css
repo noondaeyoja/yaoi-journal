@@ -373,6 +373,23 @@ transition: max-height .25s ease, opacity .2s ease, margin .2s ease;
 display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px;
 }
 .cover-card { cursor: pointer; }
+/* #455: her follow-up feedback -- every homepage section (Recents, each
+   Shelf row, Playlists) goes back to one line item visible at a time, with
+   arrows on either side to scroll through the rest of that section. */
+.home-carousel-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.home-carousel-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.home-carousel-viewport { flex: 0 0 auto; width: 130px; max-width: 42vw; }
+.home-carousel-viewport .cover-card { width: 100%; }
+.home-carousel-arrow {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px;
+  border: 1.5px solid var(--darkred); background: var(--card); color: var(--darkred);
+  font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.home-carousel-arrow:disabled { opacity: .3; cursor: default; }
+.home-carousel-counter { font-size: 11px; color: var(--text-dim); }
+.home-carousel-add { flex: 0 0 auto; width: 76px; }
+.home-carousel-add .cover-thumb { aspect-ratio: 2/3; }
 .cover-thumb {
 width: 100%; aspect-ratio: 2/3; border-radius: 0; background: var(--card);
 border: 1px solid var(--border); overflow: hidden; position: relative;
@@ -543,6 +560,12 @@ margin: -14px -14px 12px; padding: 12px 16px;
 border-radius: 0;
 border-bottom: 2px solid var(--border);
 }
+/* #456: her feedback -- every container's outer border + header divider
+   line should match its own header background color (teal) instead of the
+   dark-red --border default. Scoped to .panel only (the global --border var
+   stays dark-red for buttons/inputs/everything else that relies on it). */
+.panel { border-color: var(--teal); }
+.panel-title, .panel-title-row { border-bottom-color: var(--teal); }
 .panel-title-row .panel-title { background: none; color: var(--text-on-header); margin: 0; padding: 0; border-radius: 0; border-bottom: none; flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
 .panel-title-row .icon-btn-inline { font-size: 15px; padding: 0; color: var(--text-on-header); }
 
@@ -663,19 +686,23 @@ padding: 8px 4px; cursor: pointer; border-radius: 0; opacity: .6;
    always-visible pill list (replaces the old per-row dropdowns entirely).
    Filled = active, outline = inactive, same "pill row" language as Stats. */
 .lead-attr-pills { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
+/* #455: her feedback on the live build -- these read as teal, but generic
+   active/selected states should be dark-red (teal is reserved for headers
+   and the Tags container specifically), matching the Shelf/Format/Status
+   pill convention elsewhere. */
 .lead-attr-pill {
 display: inline-flex; align-items: center; font-family: inherit;
 font-size: 11.5px; font-weight: 600; letter-spacing: .02em;
-background: var(--card); color: var(--teal); border: 1.5px solid var(--teal);
+background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
 border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap;
 }
-.lead-attr-pill.active { background: var(--teal); color: var(--text-on-header); font-weight: 700; }
-.lead-attr-add-wrap { flex: 1 1 100%; display: flex; justify-content: center; margin-top: 2px; }
-.lead-attr-add-input {
-background: none; border: none; border-bottom: 1.5px solid var(--border); color: var(--text);
-font-family: inherit; font-size: 12px; font-style: italic; text-align: center; padding: 4px 2px; width: 60%;
-}
-.lead-attr-add-input::placeholder { color: var(--text-dim); font-style: italic; }
+.lead-attr-pill.active { background: var(--darkred); color: var(--text-on-dark); font-weight: 700; }
+/* #455: the custom-word "add" control is now a chip (matching the Tags
+   container's own add-a-tag button) instead of an always-visible text line,
+   and it's the first item in the row per her "move to top" note. */
+.lead-attr-add-wrap { order: -1; display: inline-flex; align-items: center; }
+.lead-attr-add-chip { border-style: dashed; background: none; }
+.lead-attr-add-wrap .dd-panel { width: 240px; max-width: 70vw; }
 .notes-lead-cols { display: flex; gap: 20px; margin-bottom: 4px; }
 .notes-lead-col { flex: 1; text-align: center; min-width: 0; }
 /* #432: vertical-column revert -- the Flag/Position/2nd Gender/Physique/
@@ -793,6 +820,14 @@ background: var(--card-2); border-radius: 0; padding: 10px; min-height: 20px;
 }
 .tag-section-tags .tag-chip { border: none; width: 100%; box-sizing: border-box; justify-content: center; padding: 9px 12px; }
 .tag-section-tags .tag-chip.custom { border: none; }
+/* #456: her follow-up feedback -- once the add-tag dropdown is closed,
+   applied tags settle into plain dot-separated hyperlink text (teal,
+   underlined) instead of pill chips, reusing the color-palette teal used
+   for links/headers elsewhere. The dropdown pool itself still shows active
+   vs inactive as pills (#detail-tag-pool .tag-pool-chip.active above). */
+.tag-hyperlink-row { font-size: 13px; line-height: 1.6; color: var(--text-dim); padding: 2px 2px 0; }
+.tag-hyperlink { color: var(--teal); text-decoration: underline; cursor: pointer; font-weight: 600; }
+.tag-hyperlink:hover { opacity: .75; }
 /* #411: her rule -- all tag chip text is the same (black), whether it's a
    built-in tag or one she typed herself; a custom tag still gets a subtle
    pink-tinted border/background so it's distinguishable, just not a
@@ -820,8 +855,11 @@ background: var(--card-2); border-radius: 0; padding: 10px; min-height: 20px;
    it. Tighter letter-spacing + a touch smaller font keeps it on one line,
    same row height as the rest. */
 .stats-row-label-compact { font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+/* #455: her feedback on the live Stats container -- the Shelf/Format/
+   Playlist pill-row boxes read as a visibly different shade from the panel
+   around them. Matching the panel's own background removes that banding. */
 .stats-row-content {
-  flex: 1; display: flex; align-items: center; background: var(--card-2); border-radius: 0; padding: 8px; min-height: 20px;
+  flex: 1; display: flex; align-items: center; background: var(--card); border-radius: 0; padding: 8px; min-height: 20px;
 }
 /* #415: Shelf/Story Status/Format are the shared dd-wrap dropdown now
    (not native <select>s), so their wrap needs to fill this row the same
@@ -900,18 +938,21 @@ border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
    the whole reason the add-tag pool went to rows in the first place (#408)
    was that small pill buttons were error-prone to tap, so going back to
    boxes only works if each one stays a comfortably large target. */
-#detail-tag-pool.tag-pool { padding: 2px; }
-#detail-tag-pool .tag-pool-section {
+#detail-tag-pool.tag-pool, .tag-pool-pills.tag-pool { padding: 2px; }
+#detail-tag-pool .tag-pool-section, .tag-pool-pills .tag-pool-section {
 display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 6px;
 }
-#detail-tag-pool .tag-pool-section-divider { flex: 0 0 100%; padding: 6px 6px 0; margin: -8px -6px 0; }
-#detail-tag-pool .tag-pool-chip {
+#detail-tag-pool .tag-pool-section-divider, .tag-pool-pills .tag-pool-section-divider { flex: 0 0 100%; padding: 6px 6px 0; margin: -8px -6px 0; }
+/* #456: .tag-pool-pills reuses this same inline-pill look for the
+   Personality container's "+ Add word" pool, so both dropdowns show the
+   same active(teal/filled)-vs-inactive(white/outline) pill convention. */
+#detail-tag-pool .tag-pool-chip, .tag-pool-pills .tag-pool-chip {
 display: inline-flex; align-items: center; width: auto; flex: 0 0 auto; box-sizing: border-box;
 border: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 999px;
 padding: 11px 16px; background: #ffffff; font-size: 12.5px;
 }
-#detail-tag-pool .tag-pool-chip:hover { background: var(--card-2); }
-#detail-tag-pool .tag-pool-chip.active { background: var(--teal); border-color: var(--teal); color: var(--text-on-header); font-weight: 800; }
+#detail-tag-pool .tag-pool-chip:hover, .tag-pool-pills .tag-pool-chip:hover { background: var(--card-2); }
+#detail-tag-pool .tag-pool-chip.active, .tag-pool-pills .tag-pool-chip.active { background: var(--teal); border-color: var(--teal); color: var(--text-on-header); font-weight: 800; }
 
 textarea {
 width: 100%; background: var(--navy-2); color: var(--text); border: 1px solid var(--border);
@@ -1158,6 +1199,30 @@ border: 1px solid var(--border); border-radius: 0; margin-bottom: 8px;
 }
 .tag-section-move-btn:hover:not(:disabled) { opacity: 1; }
 .tag-section-move-btn:disabled { opacity: .25; cursor: default; }
+/* #455: her mockup for the Manage Tags "Manage Sections" view -- centered
+   underlined section title, tags as wrapped dark-red pill chips below it
+   (same look as the Tags container on a read, per her request), and a full-
+   width divider between sections. Scoped to .tag-manage-section only --
+   this pill-grid display is for the Manage Tags page alone, not reused on
+   the entry detail page's own Tags/Personality containers. */
+.tag-manage-section { display: flex; flex-direction: column; align-items: stretch; }
+.tag-manage-section-header { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.tag-manage-section-title { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px; color: var(--darkred); text-decoration: underline; text-align: center; }
+.tag-manage-section-tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.tag-manage-section-tags .tag-chip {
+  width: auto; box-sizing: border-box; justify-content: center;
+  background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
+  border-radius: 999px; padding: 8px 16px;
+}
+.tag-manage-section-tags .tag-chip.custom { background: var(--card); color: var(--darkred); border-color: var(--darkred); }
+.tag-manage-section-tags .tag-chip.readonly:hover { background: var(--darkred); color: var(--text-on-dark); }
+.tag-manage-section-divider { height: 2px; background: var(--darkred); margin: 18px 0; width: 100%; }
+/* #456: Personality's own inner sections (her "+ Inner Section" request) --
+   a lighter, indented sub-block per inner section, nested inside the
+   regular Personality section above. */
+.tag-manage-inner-sections { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.tag-manage-inner-section { border-left: 2px solid var(--darkred); padding-left: 12px; }
+.tag-manage-inner-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--darkred); opacity: .8; margin-bottom: 6px; }
 .tagmgr-count { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
 .tagmgr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .tagmgr-actions .icon-btn-inline { font-size: 16px; padding: 2px; }
@@ -1478,7 +1543,7 @@ body[data-bg="grid"] .app-header, body[data-bg="grid-blue"] .app-header, body[da
 body, .panel, .panel-title, .panel-title-row, .tag-chip, .stats-pill.active,
 .lead-attr-pill.active, .btn-primary, .tab-pill.active, .chip.active,
 .mood-chip.active, .ref-btn.active, .tagmgr-tab.active, .toggle-switch.on,
-.lead-flag-btn.active, .tag-pool-chip.active, #detail-tag-pool .tag-pool-chip.active {
+.lead-flag-btn.active, .tag-pool-chip.active, #detail-tag-pool .tag-pool-chip.active, .tag-pool-pills .tag-pool-chip.active {
   background-image: var(--grain);
   background-blend-mode: multiply;
 }
