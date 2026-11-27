@@ -3515,6 +3515,24 @@ async function movePersonalitySubsection(name, dir) {
   await idbPut(STORE_META, { key: 'personalitySubsections', value: PERSONALITY_SUBSECTIONS });
   pushMetaField('personalitySubsections', PERSONALITY_SUBSECTIONS);
 }
+// #462: her request -- a Personality inner section can be deleted too. Every
+// tag filed into it (PERSONALITY_TAG_SUBSECTION pointing at it) drops back
+// into that inner "Unassigned" row instead of disappearing.
+async function deletePersonalitySubsection(name) {
+  if (!PERSONALITY_SUBSECTIONS.some((s) => s === name)) return false;
+  PERSONALITY_SUBSECTIONS = PERSONALITY_SUBSECTIONS.filter((s) => s !== name);
+  await idbPut(STORE_META, { key: 'personalitySubsections', value: PERSONALITY_SUBSECTIONS });
+  pushMetaField('personalitySubsections', PERSONALITY_SUBSECTIONS);
+  let changed = false;
+  Object.keys(PERSONALITY_TAG_SUBSECTION).forEach((key) => {
+    if (PERSONALITY_TAG_SUBSECTION[key] === name) { delete PERSONALITY_TAG_SUBSECTION[key]; changed = true; }
+  });
+  if (changed) {
+    await idbPut(STORE_META, { key: 'personalityTagSubsection', value: PERSONALITY_TAG_SUBSECTION });
+    pushMetaField('personalityTagSubsection', PERSONALITY_TAG_SUBSECTION);
+  }
+  return true;
+}
 // Her own drag-free reordering of the Manage Sections buckets (built-in +
 // custom), via the up/down arrows on each section header. null/empty means
 // "use the default order" (built-ins in their original order, then any
@@ -3920,6 +3938,34 @@ async function createTagSection(name) {
   CUSTOM_TAG_SECTIONS.push(trimmed);
   await idbPut(STORE_META, { key: 'customTagSections', value: CUSTOM_TAG_SECTIONS });
   pushMetaField('customTagSections', CUSTOM_TAG_SECTIONS);
+  return true;
+}
+// #462: her request -- a custom section she created can be deleted again.
+// Only ever a custom one (not one of the 5 built-ins in TAG_SECTION_ORDER,
+// which the rest of the app assumes always exist); the caller is expected
+// to only ever show the delete control for a section that's actually in
+// CUSTOM_TAG_SECTIONS. Every tag that was explicitly filed into this
+// section (TAG_SECTION_OVERRIDES pointing at it) drops back to Unassigned
+// instead of disappearing -- same "never silently lose a tag" rule as
+// every other Manage Sections action.
+async function deleteTagSection(name) {
+  if (!CUSTOM_TAG_SECTIONS.some((s) => s === name)) return false;
+  CUSTOM_TAG_SECTIONS = CUSTOM_TAG_SECTIONS.filter((s) => s !== name);
+  await idbPut(STORE_META, { key: 'customTagSections', value: CUSTOM_TAG_SECTIONS });
+  pushMetaField('customTagSections', CUSTOM_TAG_SECTIONS);
+  if (Array.isArray(TAG_SECTION_CUSTOM_ORDER) && TAG_SECTION_CUSTOM_ORDER.length) {
+    TAG_SECTION_CUSTOM_ORDER = TAG_SECTION_CUSTOM_ORDER.filter((s) => s !== name);
+    await idbPut(STORE_META, { key: 'tagSectionCustomOrder', value: TAG_SECTION_CUSTOM_ORDER });
+    pushMetaField('tagSectionCustomOrder', TAG_SECTION_CUSTOM_ORDER);
+  }
+  let overridesChanged = false;
+  Object.keys(TAG_SECTION_OVERRIDES).forEach((key) => {
+    if (TAG_SECTION_OVERRIDES[key] === name) { delete TAG_SECTION_OVERRIDES[key]; overridesChanged = true; }
+  });
+  if (overridesChanged) {
+    await idbPut(STORE_META, { key: 'tagSectionOverrides', value: TAG_SECTION_OVERRIDES });
+    pushMetaField('tagSectionOverrides', TAG_SECTION_OVERRIDES);
+  }
   return true;
 }
 // Full, current list of Manage Sections buckets: the 6 built-ins plus
@@ -5869,6 +5915,7 @@ function renderTagManageBuckets() {
               <button class="tag-section-move-btn" data-move-personality-subsection="${escapeHtml(inner)}" data-move-dir="-1" title="Move up" ${innerIdx === 0 ? 'disabled' : ''}>▲</button>
               <div class="tag-manage-inner-title">${escapeHtml(inner)}</div>
               <button class="tag-section-move-btn" data-move-personality-subsection="${escapeHtml(inner)}" data-move-dir="1" title="Move down" ${innerIdx === PERSONALITY_SUBSECTIONS.length - 1 ? 'disabled' : ''}>▼</button>
+              <button class="tag-section-move-btn" data-delete-personality-subsection="${escapeHtml(inner)}" title="Delete this inner section">🗑️</button>
             </div>
             <div class="tag-manage-section-tags tag-manage-drop-zone" data-manage-dropzone="personality::${escapeHtml(inner)}">
               ${(byInner[inner] || []).map(chipHtml).join('') || '<span style="color:var(--text-dim);font-size:12.5px;">Drag tags here</span>'}
@@ -5886,21 +5933,31 @@ function renderTagManageBuckets() {
         `<span class="tag-manage-section-title">Unassigned (${unassigned.length}) — sort these into a section</span>`,
         unassigned.map(chipHtml).join(''), null, false,
       ) : ''}
-      ${sectionOrder.map((sec, idx) => sec === 'Personality'
+      ${sectionOrder.map((sec, idx) => {
+        // #462: her request -- a section she created herself can be deleted
+        // again. Only ever custom ones (CUSTOM_TAG_SECTIONS) get the button;
+        // the 5 built-ins (Smut/Setting/Format/Personality/General) are
+        // structural and always need to exist, so they never show one.
+        const isCustomSection = CUSTOM_TAG_SECTIONS.includes(sec);
+        const deleteBtn = isCustomSection ? `<button class="tag-section-move-btn" data-delete-section="${escapeHtml(sec)}" title="Delete this section">🗑️</button>` : '';
+        return sec === 'Personality'
         ? `<div class="tag-manage-section">
             <div class="tag-manage-section-header">
               <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
               <span class="tag-manage-section-title">${escapeHtml(sec)}</span>
               <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>
+              ${deleteBtn}
             </div>
             ${renderPersonalityBody(buckets[sec])}
           </div>`
         : sectionBlock(
           `<button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
            <span class="tag-manage-section-title">${escapeHtml(sec)}</span>
-           <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>`,
+           <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>
+           ${deleteBtn}`,
           buckets[sec].map(chipHtml).join(''), sec, idx === sectionOrder.length - 1,
-        )).join('')}
+        );
+      }).join('')}
     </div>
     <button class="ref-btn" data-create-section="1" style="margin-top:12px;">➕ New Section</button>`;
 }
@@ -9545,24 +9602,53 @@ function renderLeadAttributePills(who, e) {
   // word (the fixed Position/Dynamic/Body Type/Temperament/Archetype/Energy
   // options can't be invented) -- same as before, just reusing one shared
   // box instead of a second one buried inside the Custom section.
-  const groupSectionsHtml = groups.map((g) => {
+  // #463: her correction -- this pool must be grouped exactly like her own
+  // Personality organization on the Manage Tags page (PERSONALITY_SUBSECTIONS/
+  // PERSONALITY_TAG_SUBSECTION), not a fixed hardcoded Position/Dynamic/Body
+  // Type/Temperament/Archetype/Energy breakdown that ignores how she's
+  // actually filed these tags there. Every fixed-attribute option and every
+  // custom word is now one flat list of pickable chips, each looked up by its
+  // exact displayed label (normalizeTagKey'd, same as renderPersonalityBody()
+  // does on the Manage Tags page) to find which inner section -- if any --
+  // it's filed into. Items with no inner-section pick land in "Unassigned",
+  // same as there.
+  const flatPickItems = [];
+  groups.forEach((g) => {
     const arr = toPickArray(g.current);
-    const chips = g.options.map((opt) => {
+    g.options.forEach((opt) => {
       const value = valueForOpt(opt);
       const label = g.labelFn(opt);
       const on = arr.includes(value);
-      return `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(label.toLowerCase())}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
-    }).join('');
-    return `<div class="tag-pool-section" data-tag-pool-section="${escapeHtml(g.label)}">
-        <div class="tag-pool-section-divider">${escapeHtml(g.label)}</div>
-        ${chips}
-      </div>`;
-  }).join('');
-  const customChips = customOptions.map((w) => `<span class="tag-pool-chip ${customArr.includes(w) ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(capTag(w))}</span>`).join('');
-  const customSectionHtml = `<div class="tag-pool-section" data-tag-pool-section="Custom">
-      <div class="tag-pool-section-divider">Custom</div>
-      ${customChips || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No words yet.</div>'}
+      flatPickItems.push({
+        label,
+        html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(label.toLowerCase())}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`,
+      });
+    });
+  });
+  customOptions.forEach((w) => {
+    const on = customArr.includes(w);
+    const label = capTag(w);
+    flatPickItems.push({
+      label,
+      html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(label)}</span>`,
+    });
+  });
+  const byInnerPick = {};
+  const innerUnassignedPicks = [];
+  flatPickItems.forEach((item) => {
+    const inner = PERSONALITY_TAG_SUBSECTION[normalizeTagKey(item.label)];
+    if (inner && PERSONALITY_SUBSECTIONS.some((s) => s.toLowerCase() === inner.toLowerCase())) {
+      (byInnerPick[inner] = byInnerPick[inner] || []).push(item);
+    } else innerUnassignedPicks.push(item);
+  });
+  const pickPoolSectionHtml = (title, items) => `<div class="tag-pool-section" data-tag-pool-section="${escapeHtml(title)}">
+      <div class="tag-pool-section-divider">${escapeHtml(title)}</div>
+      ${items.length ? items.map((i) => i.html).join('') : '<div style="color:var(--text-dim);font-size:12px;padding:4px;">Nothing here yet.</div>'}
     </div>`;
+  const groupSectionsHtml = [
+    innerUnassignedPicks.length ? pickPoolSectionHtml('Unassigned', innerUnassignedPicks) : '',
+    ...PERSONALITY_SUBSECTIONS.map((inner) => pickPoolSectionHtml(inner, byInnerPick[inner] || [])),
+  ].join('');
 
   // #461: her feedback -- the dropdown panel itself needs to span the FULL
   // container width, not just the width of its own toggle's flexed column
@@ -9574,7 +9660,7 @@ function renderLeadAttributePills(who, e) {
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(addKey)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? `<div class="dd-panel">
         <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Search or type a new word and press Enter..." autocomplete="off"></div>
-        <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}${customSectionHtml}</div>
+        <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}</div>
       </div>` : ''}
     </span>`;
 
@@ -10028,7 +10114,7 @@ function renderDetail(e) {
   topFieldsHtml = isReading ? `
       ${fieldLineField('edit-title', 'Title', e.title)}
       ${fieldLineField('edit-altTitle', 'Alt title', e.altTitle || '', 'Other names this goes by...')}
-      ${fieldLineField('edit-novelAuthor', 'Novel (author)', e.novelAuthor || '', "Original novel's author, if adapted")}
+      ${fieldLineField('edit-novelAuthor', 'Novel (author)', e.novelAuthor || '')}
       ${fieldLineField('edit-author', 'Author', e.author || '')}
       ${fieldLineField('edit-artist', 'Artist', e.artist || '')}
       ${statusAndRatingHtml}
@@ -12936,6 +13022,29 @@ function attachRootHandlers() {
   root.querySelectorAll('[data-move-personality-subsection]').forEach((btn) => {
     btn.onclick = async () => {
       await movePersonalitySubsection(btn.getAttribute('data-move-personality-subsection'), parseInt(btn.getAttribute('data-move-dir'), 10));
+      keepTagSearch();
+      render();
+    };
+  });
+  // #462: her request -- let her delete a custom top-level section or a
+  // Personality inner section straight from the Manage Tags page. Tags filed
+  // into it aren't deleted, just dropped back to Unassigned (deleteTagSection/
+  // deletePersonalitySubsection handle that), same safety net as every other
+  // destructive action here.
+  root.querySelectorAll('[data-delete-section]').forEach((btn) => {
+    btn.onclick = async () => {
+      const name = btn.getAttribute('data-delete-section');
+      if (!await confirmModal(`Delete the "${name}" section? Its tags will move back to Unassigned, not be deleted.`)) return;
+      await deleteTagSection(name);
+      keepTagSearch();
+      render();
+    };
+  });
+  root.querySelectorAll('[data-delete-personality-subsection]').forEach((btn) => {
+    btn.onclick = async () => {
+      const name = btn.getAttribute('data-delete-personality-subsection');
+      if (!await confirmModal(`Delete the "${name}" inner section? Its tags will move back to Unassigned, not be deleted.`)) return;
+      await deletePersonalitySubsection(name);
       keepTagSearch();
       render();
     };
