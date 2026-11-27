@@ -1554,9 +1554,13 @@ margin: -18px -18px 14px; padding: 12px 18px; border-bottom: 2px solid var(--bor
   .rating-icons span { width: 26px; height: 26px; font-size: 11px; }
 }
 
-/* ---------- Playlists & Awards (user-made collections are BLUE) ---------- */
+/* ---------- Playlists & Awards ---------- */
+/* #465: her catch -- the Playlists panel's header (homepage section AND the
+   individual playlist page) was still the old bright "cyan"/sky-blue
+   (--blue) from before the teal/cream redesign, instead of the same --teal
+   every other panel header already uses (#454/#455). No override here now,
+   so .panel-title-row's own default (background: var(--teal)) applies. */
 :root { --blue: #6fb6ff; --blue-soft: #e3f1ff; }
-.coll-panel > .panel-title-row, .coll-panel .panel-title-row { background: var(--blue); }
 .coll-open-btn {
   background: var(--card); color: var(--text); border: 1.5px solid var(--border); box-shadow: none;
   font-family: inherit; font-weight: 800; font-size: 11px; text-transform: uppercase; padding: 4px 10px; cursor: pointer; flex: 0 0 auto;
