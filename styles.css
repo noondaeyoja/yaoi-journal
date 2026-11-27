@@ -665,7 +665,10 @@ padding: 9px 10px; box-shadow: none; margin-bottom: 0;
    stack -- see .rating-grid/.rating-block above, now unused but left in
    place in case anything else still references them. */
 /* #458: her mockup -- numbered circles (1-5) instead of blank filled boxes. */
-.rating-icons { display: flex; flex-direction: row; align-items: center; gap: 10px; cursor: pointer; padding: 0 2px; }
+/* #460: her feedback -- the 5 circles should span the full width of the
+   line item (like Merge/Delete below them), not hug the left edge with
+   empty space after the last one. */
+.rating-icons { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; padding: 0 2px; }
 .rating-icons span {
   flex: 0 0 auto; width: 32px; height: 32px; border-radius: 999px;
   background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
@@ -682,14 +685,25 @@ padding: 9px 10px; box-shadow: none; margin-bottom: 0;
 }
 /* #458: her mockup -- Title/Alt Title/Novel/Author/Artist read as a plain
    underlined fill-in-the-blank line (label + line, inline, left-aligned
-   text) instead of a boxed input. */
+   text) instead of a boxed input.
+   #460: her follow-up -- the label itself now copies the Status/Rating
+   "plain bold underlined" look instead of the small muted-gray .field-row
+   label default, and the line is now a single-row textarea (not an
+   <input>, which can never wrap) so overflow text wraps onto a second line
+   under the label's space instead of scrolling off past the edge. */
 .field-line-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.field-line-row label { flex: 0 0 auto; white-space: nowrap; margin-bottom: 0; }
-.field-line-row input.field-line-input {
+.field-line-row label {
+  flex: 0 0 auto; white-space: nowrap; margin-bottom: 0;
+  color: var(--darkred); font-weight: 800; text-decoration: underline; text-transform: uppercase;
+  font-size: 12px; letter-spacing: .02em;
+}
+.field-line-row .field-line-input {
   flex: 1 1 auto; min-width: 0; background: none; border: none; border-bottom: 1.5px solid var(--border);
   border-radius: 0; padding: 2px 4px; text-align: left; font-size: 13.5px; color: var(--text); font-family: inherit;
+  resize: none; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.35;
+  display: block; height: auto; min-height: 22px;
 }
-.field-line-row input.field-line-input:focus { outline: none; border-bottom-color: var(--teal); }
+.field-line-row .field-line-input:focus { outline: none; border-bottom-color: var(--teal); }
 /* #458: her mockup -- Merge duplicate/Delete this entry as big rounded
    dark-red pill buttons instead of the small flat .ref-btn style. */
 .detail-action-pill {
@@ -925,6 +939,11 @@ background: var(--card-2); border-radius: 0; padding: 10px; min-height: 20px;
 /* #454: always-visible pill rows (Shelf/Format/Playlist/Status) -- replaces
    the click-to-open dropdown look. Filled = active, outline = inactive. */
 .stats-pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+/* #460: her feedback -- the Rating container's Status row should span the
+   full line item (matching Merge/Delete below it) instead of its natural
+   auto-width. Opt-in modifier so every other .stats-pill-row (Shelf/Format/
+   etc.) keeps its normal auto-width look. */
+.stats-pill-row-full .stats-pill { flex: 1; text-align: center; justify-content: center; }
 .stats-pill {
   display: inline-flex; align-items: center; font-family: inherit;
   font-size: 11.5px; font-weight: 600; letter-spacing: .02em; white-space: nowrap;

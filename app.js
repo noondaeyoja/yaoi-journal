@@ -4673,9 +4673,9 @@ function wireSearchablePickPanel(root, searchInputId, poolId) {
 // Items keep whatever dataAttr they already used under renderDropdownToggle/
 // renderSearchablePickDropdown, so existing click wiring (data-shelf-pick,
 // data-format-pick, data-toggle-coll) needs no changes.
-function renderPillRow(items, { extraHtml = '' } = {}) {
+function renderPillRow(items, { extraHtml = '', fullWidth = false } = {}) {
   const pills = items.map((i) => `<span class="stats-pill ${i.on ? 'active' : ''}" ${i.dataAttr}>${i.icon ? i.icon + ' ' : ''}${escapeHtml(i.label)}</span>`).join('');
-  return `<div class="stats-pill-row">${pills}${extraHtml}</div>`;
+  return `<div class="stats-pill-row${fullWidth ? ' stats-pill-row-full' : ''}">${pills}${extraHtml}</div>`;
 }
 
 // #411: wraps a Stats-container row so BOTH the pink label and the blue
@@ -9564,7 +9564,13 @@ function renderLeadAttributePills(who, e) {
       ${customChips || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No words yet.</div>'}
     </div>`;
 
-  const addToggleHtml = `<span class="dd-wrap lead-attr-add-wrap">
+  // #461: her feedback -- the dropdown panel itself needs to span the FULL
+  // container width, not just the width of its own toggle's flexed column
+  // (which is only the leftover space after the 3 flag buttons). Moving the
+  // dd-wrap positioning context up to the outer row (lead-attr-pills) means
+  // the panel's left:0/right:0 (set below, .lead-attr-add-wrap .dd-panel)
+  // resolve against that full-width row instead of the narrower toggle.
+  const addToggleHtml = `<span class="lead-attr-add-wrap">
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(addKey)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? `<div class="dd-panel">
         <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Search or type a new word and press Enter..." autocomplete="off"></div>
@@ -9572,7 +9578,7 @@ function renderLeadAttributePills(who, e) {
       </div>` : ''}
     </span>`;
 
-  return `<div class="lead-attr-pills">
+  return `<div class="lead-attr-pills dd-wrap">
     ${addToggleHtml}
     ${flagPill}
   </div>${!isAddOpen ? activeLinksRow : ''}`;
@@ -9988,9 +9994,11 @@ function renderDetail(e) {
   // Status is a single-select pill row across one line, same 3 options as
   // before (WIP/Finished/Discontinued), still backed by e.status and the
   // same data-status-pick wiring.
+  // #460: her feedback -- the Status row should span the full line item
+  // (like Merge/Delete below), not sit at its natural auto-width.
   const statusPillRow = renderPillRow(['WIP', 'Finished', 'Discontinued'].map((s) => ({
     value: s, label: s, on: e.status === s, dataAttr: `data-status-pick="${escapeHtml(s)}"`,
-  })));
+  })), { fullWidth: true });
   // #458: her mockup for this panel -- Status/Rating read as plain bold
   // underlined dark-red text (not the usual filled Stats-style box), and the
   // quality score field is relabeled "Rating" (was "Overall"), rendered as
@@ -10012,17 +10020,22 @@ function renderDetail(e) {
   // fill-in-the-blank line (label + line, inline) instead of a boxed input --
   // see .field-line-row/.field-line-input.
   let topFieldsHtml;
+  // #460: her feedback -- an <input> can never wrap, so overflow text just
+  // scrolled off past the edge instead of dropping to a second line. These
+  // are now single-row textareas that auto-grow to a second row when the
+  // text doesn't fit (see autosizeFieldLineTextareas, wired after render).
+  const fieldLineField = (id, label, value, placeholder) => `<div class="field-row field-line-row"><label>${escapeHtml(label)}</label><textarea rows="1" class="field-line-input" id="${escapeHtml(id)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}"` : ''}>${escapeHtml(value)}</textarea></div>`;
   topFieldsHtml = isReading ? `
-      <div class="field-row field-line-row"><label>Title</label><input type="text" class="field-line-input" id="edit-title" value="${escapeHtml(e.title)}"></div>
-      <div class="field-row field-line-row"><label>Alt title</label><input type="text" class="field-line-input" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
-      <div class="field-row field-line-row"><label>Novel (author)</label><input type="text" class="field-line-input" id="edit-novelAuthor" placeholder="Original novel's author, if adapted" value="${escapeHtml(e.novelAuthor || '')}"></div>
-      <div class="field-row field-line-row"><label>Author</label><input type="text" class="field-line-input" id="edit-author" value="${escapeHtml(e.author || '')}"></div>
-      <div class="field-row field-line-row"><label>Artist</label><input type="text" class="field-line-input" id="edit-artist" value="${escapeHtml(e.artist || '')}"></div>
+      ${fieldLineField('edit-title', 'Title', e.title)}
+      ${fieldLineField('edit-altTitle', 'Alt title', e.altTitle || '', 'Other names this goes by...')}
+      ${fieldLineField('edit-novelAuthor', 'Novel (author)', e.novelAuthor || '', "Original novel's author, if adapted")}
+      ${fieldLineField('edit-author', 'Author', e.author || '')}
+      ${fieldLineField('edit-artist', 'Artist', e.artist || '')}
       ${statusAndRatingHtml}
       ${mergeDeleteHtml}
     ` : `
-      <div class="field-row field-line-row"><label>Title</label><input type="text" class="field-line-input" id="edit-title" value="${escapeHtml(e.title)}"></div>
-      <div class="field-row field-line-row"><label>Alt title</label><input type="text" class="field-line-input" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
+      ${fieldLineField('edit-title', 'Title', e.title)}
+      ${fieldLineField('edit-altTitle', 'Alt title', e.altTitle || '', 'Other names this goes by...')}
       ${statusAndRatingHtml}
       ${mergeDeleteHtml}
     `;
@@ -11980,6 +11993,15 @@ function attachRootHandlers() {
         }
         await saveEntry(e);
       };
+    });
+    // #460: Title/Alt Title/Novel/Author/Artist are now single-row textareas
+    // that grow to a second row when the text doesn't fit (instead of an
+    // <input>, which just scrolls past the edge) -- size each one to its
+    // content right after render, and again on every keystroke.
+    root.querySelectorAll('textarea.field-line-input').forEach((ta) => {
+      const resize = () => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; };
+      resize();
+      ta.oninput = resize;
     });
     const statusSelectDetailEl = document.getElementById('edit-status');
     if (statusSelectDetailEl) statusSelectDetailEl.onchange = async () => {
