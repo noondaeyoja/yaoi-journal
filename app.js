@@ -4210,27 +4210,34 @@ function homeSectionHtml(rowId, title, count, innerHtml) {
       </div>
     </div>`;
 }
-// #455: shared single-item carousel body used by every homepage section
-// (Recents, each Shelf row, Playlists via collectionRowHtml below) -- one
-// line item visible at a time, with left/right arrows to step through the
-// rest of that section's contents. extraHtml (the Playlist "+ Add a read"
-// tile) renders beside the arrows, outside the scrolling item itself, so
-// it's always reachable without having to arrow all the way through.
+// #457: her follow-up feedback -- back to the regular 6-per-line grid look
+// for the items actually on screen, but still only ONE such line visible at
+// a time per homepage section (Recents, each Shelf row, Playlists via
+// collectionRowHtml below), with left/right arrows to page through the rest
+// in batches of 6 rather than one-at-a-time (#455's original carousel).
+// extraHtml (the Playlist "+ Add a read" tile) still renders beside the
+// arrows, outside the paged grid itself, so it's always reachable without
+// having to arrow all the way through.
+const HOME_CAROUSEL_PAGE_SIZE = 6;
 function homeCarouselBodyHtml(rowId, items, extraHtml) {
   if (!items.length) return `<div class="home-carousel-row">${extraHtml || ''}</div>`;
+  const pageCount = Math.ceil(items.length / HOME_CAROUSEL_PAGE_SIZE);
   let idx = HOME_CAROUSEL_INDEX[rowId] || 0;
-  if (idx > items.length - 1) idx = items.length - 1;
+  if (idx > pageCount - 1) idx = pageCount - 1;
   if (idx < 0) idx = 0;
   HOME_CAROUSEL_INDEX[rowId] = idx;
+  const start = idx * HOME_CAROUSEL_PAGE_SIZE;
+  const end = Math.min(start + HOME_CAROUSEL_PAGE_SIZE, items.length);
+  const pageItems = items.slice(start, end).join('');
   return `
     <div class="home-carousel-wrap">
       <div class="home-carousel-row">
         ${extraHtml || ''}
         <button type="button" class="home-carousel-arrow" data-carousel-home-prev="${rowId}" ${idx <= 0 ? 'disabled' : ''}>‹</button>
-        <div class="home-carousel-viewport">${items[idx]}</div>
-        <button type="button" class="home-carousel-arrow" data-carousel-home-next="${rowId}" ${idx >= items.length - 1 ? 'disabled' : ''}>›</button>
+        <div class="home-carousel-viewport home-carousel-grid">${pageItems}</div>
+        <button type="button" class="home-carousel-arrow" data-carousel-home-next="${rowId}" ${idx >= pageCount - 1 ? 'disabled' : ''}>›</button>
       </div>
-      ${items.length > 1 ? `<div class="home-carousel-counter">${idx + 1} / ${items.length}</div>` : ''}
+      ${pageCount > 1 ? `<div class="home-carousel-counter">${start + 1}–${end} / ${items.length}</div>` : ''}
     </div>`;
 }
 
@@ -4666,13 +4673,17 @@ function statsRowHtml(labelText, key, contentHtml, labelClass) {
       ${contentHtml}
     </div></div>`;
 }
-// #454: plain (non-dropdown-toggling) row label -- for the new always-
-// visible pill rows (Shelf/Format/Playlist), where there's no panel left to
-// open/close by clicking the label.
-function statsPillRowHtml(labelText, contentHtml, labelClass) {
-  return `<div class="stats-row"><div class="stats-row-label ${labelClass || ''}">${escapeHtml(labelText)}</div><div class="stats-row-content coll-row-content">
-      ${contentHtml}
-    </div></div>`;
+// #457: her feedback -- Shelf/Format/Playlist should look like a Manage Tags
+// section (centered, underlined title at top; pills directly underneath,
+// no separate background box) instead of the old pink-label-left/content-box
+// row. Reuses the exact tag-manage-section/-header/-title/-tags classes the
+// Manage Tags page already built for this, so the two looks stay identical
+// and a future style change to one updates both automatically.
+function statsPillRowHtml(labelText, contentHtml) {
+  return `<div class="tag-manage-section">
+      <div class="tag-manage-section-header"><div class="tag-manage-section-title">${escapeHtml(labelText)}</div></div>
+      <div class="tag-manage-section-tags">${contentHtml}</div>
+    </div>`;
 }
 
 /* Detail page -> Stats: "Playlist" and "Awards" rows -- see
@@ -9489,15 +9500,24 @@ function renderLeadAttributePills(who, e) {
   const activeLinksHtml = activeLinks.map((label) => `<span class="tag-hyperlink" data-tagmgr-view="${escapeHtml(label)}">${escapeHtml(capTag(label))}</span>`).join(' · ');
   const activeLinksRow = activeLinksHtml ? `<div class="tag-hyperlink-row">${activeLinksHtml}</div>` : '<div class="tag-hyperlink-row" style="color:var(--text-dim);">No tags yet.</div>';
 
-  // Open state: one combined pool, grouped by attribute, matching the
-  // #detail-tag-pool / custom-word pool look (teal/filled = active).
+  // #457: her follow-up -- this panel should look and behave exactly like
+  // the Tags container's own "Search or add a tag" panel: a search-bar-
+  // styled toggle (not a plain "+ Edit" pill), one search box at the top of
+  // the panel that filters every section at once (reusing the existing
+  // [data-personality-who] input-filter wiring, which matches on each
+  // chip's data-pick-label -- now added to every chip, not just the custom
+  // ones), and a sectioned pool underneath (teal/filled = active). Typing a
+  // brand-new word and pressing Enter still only ever creates a new CUSTOM
+  // word (the fixed Position/Dynamic/Body Type/Temperament/Archetype/Energy
+  // options can't be invented) -- same as before, just reusing one shared
+  // box instead of a second one buried inside the Custom section.
   const groupSectionsHtml = groups.map((g) => {
     const arr = toPickArray(g.current);
     const chips = g.options.map((opt) => {
       const value = valueForOpt(opt);
       const label = g.labelFn(opt);
       const on = arr.includes(value);
-      return `<span class="tag-pool-chip ${on ? 'active' : ''}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
+      return `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(label.toLowerCase())}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`;
     }).join('');
     return `<div class="tag-pool-section" data-tag-pool-section="${escapeHtml(g.label)}">
         <div class="tag-pool-section-divider">${escapeHtml(g.label)}</div>
@@ -9507,13 +9527,13 @@ function renderLeadAttributePills(who, e) {
   const customChips = customOptions.map((w) => `<span class="tag-pool-chip ${customArr.includes(w) ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(capTag(w))}</span>`).join('');
   const customSectionHtml = `<div class="tag-pool-section" data-tag-pool-section="Custom">
       <div class="tag-pool-section-divider">Custom</div>
-      <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Type a word and press Enter..." autocomplete="off"></div>
       ${customChips || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No words yet.</div>'}
     </div>`;
 
   const addToggleHtml = `<span class="dd-wrap lead-attr-add-wrap">
-      <button type="button" class="lead-attr-pill lead-attr-add-chip" data-dd-toggle="${escapeHtml(addKey)}">+ Edit</button>
+      <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(addKey)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? `<div class="dd-panel">
+        <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Search or type a new word and press Enter..." autocomplete="off"></div>
         <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}${customSectionHtml}</div>
       </div>` : ''}
     </span>`;
@@ -10024,9 +10044,13 @@ function renderDetail(e) {
         <!-- #454: Shelf/Format/Playlist are now always-visible pill rows.
              Story Status and Overall rating moved into the Details panel
              (below merge/delete); Style dropdown is gone -- B&W/Color are
-             plain tags under the Format tag-section now. -->
+             plain tags under the Format tag-section now. #457: styled like
+             a Manage Tags section (title/divider/pills), dividers between
+             each the same way Manage Tags separates its own sections. -->
         ${statsPillRowHtml('Shelf', shelfSelect)}
+        <div class="tag-manage-section-divider"></div>
         ${statsPillRowHtml('Format', mediaFormatSelect)}
+        <div class="tag-manage-section-divider"></div>
         ${statsCollectionRowHtml(e, 'playlist')}
         </div>
       </div>
@@ -10044,44 +10068,53 @@ function renderDetail(e) {
         <div class="panel-title-row" data-collapsible="1" style="margin-bottom:10px;">
           <div class="panel-title" style="margin:0;">Notes</div>
         </div>
-        <!-- #432: back to the pre-#402 side-by-side two-column orientation
-             per her follow-up request -- she wants Main Character/Main Lead
-             as vertical columns again, not stacked horizontal line items.
-             Reuses the original .notes-lead-cols/-col/-head classes (never
-             removed from the CSS) for the outer layout; the #405 dropdown
-             pickers (renderLeadPickDropdown, condensed into Flag+Position /
-             2nd Gender+Physique / Personality rows) are kept exactly as
-             she asked for separately -- only the outer orientation reverts,
-             stacked vertically within each column now via .flag-picker-h
-             (reused here purely for its row layout, not its old horizontal
-             container). -->
-        <div class="notes-lead-cols">
-          <div class="notes-lead-col" data-flag="${e.uke.flag || ''}">
-            <div class="notes-lead-head">MAIN CHARACTER</div>
-            <div class="lead-name-row">
-              <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="uke" value="${escapeHtml(e.uke.name || '')}">
-              <input type="text" class="lead-age-input" placeholder="age" data-lead-age="uke" value="${escapeHtml(e.uke.age || '')}">
+        <!-- #457: her follow-up -- back to the pre-#432 stacked "landscape"
+             orientation (full-width blocks, photo+title on the left, the
+             rest of the row to its right), Main Lead on top and Main
+             Character below, to give the now much busier Personality
+             hyperlink/pill area (#456) the full container width to wrap in
+             instead of being squeezed into a half-width column. Reuses the
+             original .notes-lead-cols-h/-block-h/-top-row/-body-h/-title-h/
+             -nameage-row-h/-photo-h/-buttons-h classes from the #402-era
+             layout (never removed from the CSS) -- only the attribute
+             content inside .notes-lead-buttons-h is new (renderLeadAttributePills,
+             #454/#456's pill+hyperlink UI, in place of the old
+             renderLeadPickDropdown rows that layout used to hold). -->
+        <div class="notes-lead-cols-h">
+          <div class="notes-lead-block-h" data-flag="${e.semi.flag || ''}">
+            <div class="notes-lead-top-row">
+              <div class="notes-lead-title-h">MAIN LEAD</div>
+              <div class="notes-lead-nameage-row-h">
+                <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="semi" value="${escapeHtml(e.semi.name || '')}">
+                <input type="text" class="lead-age-input" placeholder="age" data-lead-age="semi" value="${escapeHtml(e.semi.age || '')}">
+              </div>
             </div>
-            <label class="char-photo-slot polaroid-frame" style="cursor:pointer;display:inline-block;">
-              ${renderCharPhoto(e.uke.photo)}
-              <input type="file" accept="image/*" style="display:none" data-char-photo="uke">
-            </label>
-            <div class="notes-lead-buttons-v">
-              ${renderLeadAttributePills('uke', e)}
+            <div class="notes-lead-body-h">
+              <label class="char-photo-slot polaroid-frame notes-lead-photo-h" style="cursor:pointer;">
+                ${renderCharPhoto(e.semi.photo)}
+                <input type="file" accept="image/*" style="display:none" data-char-photo="semi">
+              </label>
+              <div class="notes-lead-buttons-h">
+                ${renderLeadAttributePills('semi', e)}
+              </div>
             </div>
           </div>
-          <div class="notes-lead-col" data-flag="${e.semi.flag || ''}">
-            <div class="notes-lead-head">MAIN LEAD</div>
-            <div class="lead-name-row">
-              <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="semi" value="${escapeHtml(e.semi.name || '')}">
-              <input type="text" class="lead-age-input" placeholder="age" data-lead-age="semi" value="${escapeHtml(e.semi.age || '')}">
+          <div class="notes-lead-block-h" data-flag="${e.uke.flag || ''}">
+            <div class="notes-lead-top-row">
+              <div class="notes-lead-title-h">MAIN CHARACTER</div>
+              <div class="notes-lead-nameage-row-h">
+                <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="uke" value="${escapeHtml(e.uke.name || '')}">
+                <input type="text" class="lead-age-input" placeholder="age" data-lead-age="uke" value="${escapeHtml(e.uke.age || '')}">
+              </div>
             </div>
-            <label class="char-photo-slot polaroid-frame" style="cursor:pointer;display:inline-block;">
-              ${renderCharPhoto(e.semi.photo)}
-              <input type="file" accept="image/*" style="display:none" data-char-photo="semi">
-            </label>
-            <div class="notes-lead-buttons-v">
-              ${renderLeadAttributePills('semi', e)}
+            <div class="notes-lead-body-h">
+              <label class="char-photo-slot polaroid-frame notes-lead-photo-h" style="cursor:pointer;">
+                ${renderCharPhoto(e.uke.photo)}
+                <input type="file" accept="image/*" style="display:none" data-char-photo="uke">
+              </label>
+              <div class="notes-lead-buttons-h">
+                ${renderLeadAttributePills('uke', e)}
+              </div>
             </div>
           </div>
         </div>
@@ -11768,8 +11801,18 @@ function attachRootHandlers() {
       const q = input.value.toLowerCase();
       const pool = root.querySelector('#personality-pool-' + who);
       if (!pool) return;
-      pool.querySelectorAll('[data-pick-label]').forEach((chip) => {
-        chip.style.display = (chip.getAttribute('data-pick-label') || '').includes(q) ? '' : 'none';
+      // #457: same "hide the whole section once nothing in it matches"
+      // behavior as the Tags container's own search box, now that this
+      // pool is sectioned (Position/Dynamic/Body Type/Temperament/
+      // Archetype/Energy/Custom) the same way.
+      pool.querySelectorAll('.tag-pool-section').forEach((sectionEl) => {
+        let anyVisible = false;
+        sectionEl.querySelectorAll('[data-pick-label]').forEach((chip) => {
+          const match = (chip.getAttribute('data-pick-label') || '').includes(q);
+          chip.style.display = match ? '' : 'none';
+          if (match) anyVisible = true;
+        });
+        sectionEl.style.display = anyVisible ? '' : 'none';
       });
     };
     input.onkeydown = async (ev) => {
