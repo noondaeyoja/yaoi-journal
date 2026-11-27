@@ -4171,6 +4171,98 @@ async function runComboTagBackfillOnce() {
   }
 }
 
+// #467: her catch -- "still not fixed," and rightly frustrated, because this
+// is the SAME shape of bug as #438 above, just a step later. syncComboTags()
+// started also writing the bare standalone Position/Body Type/Dynamic tags
+// ("Top", "Muscle", "Alpha"...) back in #456 -- but runComboTagBackfillOnce()
+// above already finished and flipped its 'comboTagBackfillDone' flag months
+// before that, back when syncComboTags() only produced crossed combo tags
+// ("Muscle Top"). That flag being permanently true means the backfill above
+// never ran again, so any lead whose Position/Body Type/Dynamic was picked
+// before #456 -- and hasn't been re-toggled since -- still has no bare
+// standalone tag sitting in e.customTags at all: the entry-page picker shows
+// it as "active" purely from the lead's own field, with nothing underneath
+// for Manage Tags to ever find. Needs its own one-time flag (not reusing
+// 'comboTagBackfillDone') so it actually runs now instead of being skipped
+// as "already done."
+async function runStandaloneAttrTagBackfillOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'standaloneAttrTagBackfillDone');
+    if (done && done.value) return;
+    let touched = 0;
+    for (const e of ALL_ENTRIES) {
+      const before = (e.customTags || []).slice();
+      e.customTags = e.customTags || [];
+      syncComboTags(e);
+      const after = e.customTags;
+      const changed = before.length !== after.length || before.some((t, i) => t !== after[i]);
+      if (changed) { await saveEntry(e, { silent: true }); touched++; }
+    }
+    await idbPut(STORE_META, { key: 'standaloneAttrTagBackfillDone', value: true });
+    if (touched) console.log('Standalone attribute tag backfill: updated ' + touched + ' entries.');
+  } catch (err) {
+    console.error('Standalone attribute tag backfill failed:', err);
+  }
+}
+
+// #467: her call -- since there's no separate Position/Physique/Dynamic
+// filter UI depending on the auto-generated combo/standalone tags anymore,
+// drop that automation entirely (it was the whole source of the "entry page
+// doesn't match Manage Tags" chase in this session): every combo tag
+// (Muscle Top, Black Bottom, ...) and bare attribute tag (Top, Alpha,
+// Muscle, ...) currently sitting on any entry gets converted, once, into a
+// normal CUSTOM_PERSONALITY_WORDS word -- backed by a real per-lead
+// customPersonality entry so it's freely manageable/removable from here on,
+// exactly like any tag she'd typed in by hand -- instead of being silently
+// added/removed by whatever she picks in the Position/Body Type/Dynamic/Flag
+// pickers (that live sync is removed separately, see the two now-missing
+// syncComboTags() calls in the click-wiring below and the flag-pick
+// handler). Runs after the two backfills above, so anything implied by a
+// lead's current fields but never yet materialized into a real tag gets
+// swept in before being frozen as a regular one. A combo/attribute tag is
+// attributed to whichever lead(s) its OWN fields currently imply it for; if
+// neither lead's fields imply it anymore (already stale/desynced before this
+// ran), it's kept on both rather than guessed away.
+async function convertAutomatedAttrTagsToRegularOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'automatedAttrTagsConverted');
+    if (done && done.value) return;
+    const managedUniverse = new Set([...COMBO_TAG_UNIVERSE, ...STANDALONE_ATTR_TAG_UNIVERSE].map((t) => t.toLowerCase()));
+    let newWords = false;
+    for (const e of ALL_ENTRIES) {
+      const tags = e.customTags || [];
+      const managedPresent = tags.filter((t) => managedUniverse.has(t.toLowerCase()));
+      if (!managedPresent.length) continue;
+      if (!e.semi) e.semi = {};
+      if (!e.uke) e.uke = {};
+      const semiImplied = new Set([...leadComboTags(e.semi), ...leadStandaloneAttrTags(e.semi)].map((t) => t.toLowerCase()));
+      const ukeImplied = new Set([...leadComboTags(e.uke), ...leadStandaloneAttrTags(e.uke)].map((t) => t.toLowerCase()));
+      let touched = false;
+      managedPresent.forEach((w) => {
+        if (!CUSTOM_PERSONALITY_WORDS.has(w)) { CUSTOM_PERSONALITY_WORDS.add(w); newWords = true; }
+        const wl = w.toLowerCase();
+        const impliedForSemi = semiImplied.has(wl);
+        const impliedForUke = ukeImplied.has(wl);
+        const neitherImplies = !impliedForSemi && !impliedForUke;
+        const semiArr = toPickArray(e.semi.customPersonality);
+        const ukeArr = toPickArray(e.uke.customPersonality);
+        const hasSemi = semiArr.some((x) => x.toLowerCase() === wl);
+        const hasUke = ukeArr.some((x) => x.toLowerCase() === wl);
+        if ((impliedForSemi || neitherImplies) && !hasSemi) { e.semi.customPersonality = [...semiArr, w]; touched = true; }
+        if ((impliedForUke || neitherImplies) && !hasUke) { e.uke.customPersonality = [...ukeArr, w]; touched = true; }
+      });
+      if (touched) await saveEntry(e, { silent: true });
+    }
+    if (newWords) {
+      await idbPut(STORE_META, { key: 'customPersonalityWords', value: Array.from(CUSTOM_PERSONALITY_WORDS) });
+      pushMetaField('customPersonalityWords', Array.from(CUSTOM_PERSONALITY_WORDS));
+    }
+    await idbPut(STORE_META, { key: 'automatedAttrTagsConverted', value: true });
+  } catch (err) {
+    console.error('Automated attribute tag conversion failed:', err);
+  }
+}
+
 // #419: one-time migration (idempotent, same pattern as the two above) that
 // merges Awards into Playlists per her request -- she said the two were
 // redundant and wanted to keep only Playlists. Collection membership
@@ -9635,7 +9727,16 @@ function renderLeadAttributePills(who, e) {
   // #436: same hidden/deleted-word guard as before -- a hidden custom word
   // still shows if it's the one currently applied to this lead, so an
   // already-picked word never silently vanishes out from under her.
+  // #467: converting her existing Position/Body Type/Dynamic tags (Top,
+  // Muscle, Alpha...) into regular CUSTOM_PERSONALITY_WORDS means that exact
+  // label can now also show up here, duplicating the fixed-group pill above
+  // that's still bound to the lead's own field -- same word, two separate
+  // pills with two separate on/off states. The fixed pickers stay the
+  // source of truth for those single-word labels, so a custom word matching
+  // one is skipped here rather than shown a second time.
+  const fixedGroupLabelsLower = new Set(groups.flatMap((g) => g.options.map((opt) => g.labelFn(opt).toLowerCase())));
   const customOptions = Array.from(CUSTOM_PERSONALITY_WORDS)
+    .filter((w) => !fixedGroupLabelsLower.has(w.toLowerCase()))
     .filter((w) => !isHiddenTag(w) || toPickArray(e[who].customPersonality).includes(w))
     .sort((a, b) => a.localeCompare(b));
   const customArr = toPickArray(e[who].customPersonality);
@@ -11950,8 +12051,14 @@ function attachRootHandlers() {
         const tn = flagTagName(newColor, who);
         if (!e.customTags.some((t) => t.toLowerCase() === tn.toLowerCase())) e.customTags.push(tn);
       }
-      // #438: Flag feeds into the Position x Flag combo tags too.
-      syncComboTags(e);
+      // #467: her call -- now that there's no separate Position/Physique
+      // filter UI relying on the auto-generated combo tags, she wants that
+      // automation gone (it was the whole source of the Manage Tags mismatch
+      // chase above): every combo/standalone tag that already existed got
+      // converted to a normal, freely-manageable tag once
+      // (convertAutomatedAttrTagsToRegularOnce), and from here on a Flag
+      // pick no longer auto-adds/removes its Position x Flag combo tag the
+      // way syncComboTags() used to.
       await saveEntry(e); render();
     };
   });
@@ -11964,8 +12071,12 @@ function attachRootHandlers() {
   // filter (her request), same one-way field->tag sync flagTagName() does
   // for Flag. Position/bodyType/dynamic are untouched by that.
   const PERSONALITY_FIELDS = new Set(['temperament', 'archetype', 'energy', 'customPersonality']);
-  // #438: position/bodyType/dynamic feed the combo tags (see syncComboTags).
-  const COMBO_FIELDS = new Set(['position', 'bodyType', 'dynamic']);
+  // #467: position/bodyType/dynamic used to also feed the combo tags (see
+  // syncComboTags) on every pick -- her call was to drop that automation now
+  // that nothing in the UI still depends on it, converting whatever combo/
+  // standalone tags already existed into normal manageable ones instead (see
+  // convertAutomatedAttrTagsToRegularOnce). Picking Position/Body Type/
+  // Dynamic now only ever sets that lead's own field, nothing more.
   [
     ['data-position-pick', 'position'],
     ['data-bodytype-pick', 'bodyType'],
@@ -11990,7 +12101,6 @@ function attachRootHandlers() {
         const unpickingCustom = field === 'customPersonality' && arr.includes(val);
         e[who][field] = arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
         if (PERSONALITY_FIELDS.has(field)) syncPersonalityTags(e);
-        if (COMBO_FIELDS.has(field)) syncComboTags(e);
         await saveEntry(e);
         if (unpickingCustom) await pruneUnusedCustomPersonalityWords();
         render();
@@ -14302,7 +14412,15 @@ async function boot() {
         // MangaDex (Anime-Planet blocks Apps Script), which gave poor matches.
         runFavoriteTagMigrationOnce();
         runFlagTagBackfillOnce();
-        runComboTagBackfillOnce();
+        // #467: these three run in sequence, awaited, rather than fire-and-
+        // forget like the others below -- convertAutomatedAttrTagsToRegularOnce
+        // depends on both backfills above it having actually finished writing
+        // (it freezes whatever's in e.customTags at the moment it runs), so
+        // firing all three at once risked it reading stale data and setting
+        // its own "done" flag before the backfills caught everything up.
+        await runComboTagBackfillOnce();
+        await runStandaloneAttrTagBackfillOnce();
+        await convertAutomatedAttrTagsToRegularOnce();
         runCoupleToPersonalityMigrationOnce();
       }
       render();
