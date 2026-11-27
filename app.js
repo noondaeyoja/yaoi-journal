@@ -3500,6 +3500,21 @@ async function setPersonalityTagSubsection(name, subsection) {
   await idbPut(STORE_META, { key: 'personalityTagSubsection', value: PERSONALITY_TAG_SUBSECTION });
   pushMetaField('personalityTagSubsection', PERSONALITY_TAG_SUBSECTION);
 }
+// #459: her request -- same up/down reordering the top-level Manage Sections
+// buckets already have (moveTagSection above), just scoped to the
+// Personality bucket's own inner sections instead of PERSONALITY_SUBSECTIONS
+// creation order always being the display order.
+async function movePersonalitySubsection(name, dir) {
+  const order = PERSONALITY_SUBSECTIONS.slice();
+  const idx = order.indexOf(name);
+  if (idx < 0) return;
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= order.length) return;
+  [order[idx], order[newIdx]] = [order[newIdx], order[idx]];
+  PERSONALITY_SUBSECTIONS = order;
+  await idbPut(STORE_META, { key: 'personalitySubsections', value: PERSONALITY_SUBSECTIONS });
+  pushMetaField('personalitySubsections', PERSONALITY_SUBSECTIONS);
+}
 // Her own drag-free reordering of the Manage Sections buckets (built-in +
 // custom), via the up/down arrows on each section header. null/empty means
 // "use the default order" (built-ins in their original order, then any
@@ -5806,6 +5821,11 @@ function renderTagManageBuckets() {
   names.forEach((t) => { if (isUnassignedTag(t)) unassigned.push(t); else buckets[sectionForTag(t)].push(t); });
   const sectionOrder = tagSectionOrder();
   const chipHtml = (t) => `<div class="tag-chip readonly manage-drag-chip" draggable="true" data-manage-tag="${escapeHtml(t)}" title="Drag to move to a different section, or click for hide/merge/rename/delete">${escapeHtml(capTag(t))}</div>`;
+  // #459: her request -- each section (and, below, each Personality inner
+  // section) sits in its own bordered container instead of being separated
+  // by a plain divider line, so the whole page scans more easily. isLast is
+  // no longer used for a divider but kept in the signature so every call
+  // site doesn't need touching.
   const sectionBlock = (headerInnerHtml, tagsHtml, dropzoneKey, isLast, extraHtml) => `
     <div class="tag-manage-section">
       <div class="tag-manage-section-header">${headerInnerHtml}</div>
@@ -5813,7 +5833,6 @@ function renderTagManageBuckets() {
         ${tagsHtml || '<span style="color:var(--text-dim);font-size:12.5px;">Nothing here yet.</span>'}
       </div>
       ${extraHtml || ''}
-      ${isLast ? '' : '<div class="tag-manage-section-divider"></div>'}
     </div>`;
   // #456: her request -- the Personality bucket gets its own nested inner
   // sections (PERSONALITY_SUBSECTIONS), each a smaller drop zone within the
@@ -5830,6 +5849,12 @@ function renderTagManageBuckets() {
         (byInner[inner] = byInner[inner] || []).push(t);
       } else innerUnassigned.push(t);
     });
+    // #459: her request -- the Personality inner sections now get the same
+    // up/down reorder arrows the top-level sections already have (see
+    // movePersonalitySubsection), and sit in their own bordered container
+    // like every other section on this page. "Unassigned" isn't a real
+    // tracked subsection (it's just whatever has no inner-section pick yet),
+    // so it has no arrows and always sits first.
     return `
       <div class="tag-manage-inner-sections">
         <div class="tag-manage-inner-section">
@@ -5838,9 +5863,13 @@ function renderTagManageBuckets() {
             ${innerUnassigned.map(chipHtml).join('') || '<span style="color:var(--text-dim);font-size:12.5px;">Nothing here yet.</span>'}
           </div>
         </div>
-        ${PERSONALITY_SUBSECTIONS.map((inner) => `
+        ${PERSONALITY_SUBSECTIONS.map((inner, innerIdx) => `
           <div class="tag-manage-inner-section">
-            <div class="tag-manage-inner-title">${escapeHtml(inner)}</div>
+            <div class="tag-manage-inner-header">
+              <button class="tag-section-move-btn" data-move-personality-subsection="${escapeHtml(inner)}" data-move-dir="-1" title="Move up" ${innerIdx === 0 ? 'disabled' : ''}>▲</button>
+              <div class="tag-manage-inner-title">${escapeHtml(inner)}</div>
+              <button class="tag-section-move-btn" data-move-personality-subsection="${escapeHtml(inner)}" data-move-dir="1" title="Move down" ${innerIdx === PERSONALITY_SUBSECTIONS.length - 1 ? 'disabled' : ''}>▼</button>
+            </div>
             <div class="tag-manage-section-tags tag-manage-drop-zone" data-manage-dropzone="personality::${escapeHtml(inner)}">
               ${(byInner[inner] || []).map(chipHtml).join('') || '<span style="color:var(--text-dim);font-size:12.5px;">Drag tags here</span>'}
             </div>
@@ -5865,7 +5894,6 @@ function renderTagManageBuckets() {
               <button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="1" title="Move down" ${idx === sectionOrder.length - 1 ? 'disabled' : ''}>▼</button>
             </div>
             ${renderPersonalityBody(buckets[sec])}
-            ${idx === sectionOrder.length - 1 ? '' : '<div class="tag-manage-section-divider"></div>'}
           </div>`
         : sectionBlock(
           `<button class="tag-section-move-btn" data-move-section="${escapeHtml(sec)}" data-move-dir="-1" title="Move up" ${idx === 0 ? 'disabled' : ''}>▲</button>
@@ -9287,9 +9315,12 @@ function attachHGridHandlers() {
 /* DETAIL / JOURNAL VIEW                                                  */
 /* ---------------------------------------------------------------------- */
 
-function renderRatingIcons(value, icon, max = 5) {
+// #458: her mockup -- numbered circles (1-5) instead of blank filled boxes;
+// the heart glyph this used to take (and hide via font-size:0) is gone, the
+// number itself is now the visible content.
+function renderRatingIcons(value, max = 5) {
   let out = '';
-  for (let i = 1; i <= max; i++) out += `<span class="${i <= value ? 'filled' : ''}" data-rate="${i}">${icon}</span>`;
+  for (let i = 1; i <= max; i++) out += `<span class="${i <= value ? 'filled' : ''}" data-rate="${i}">${i}</span>`;
   return out;
 }
 
@@ -9467,11 +9498,14 @@ function renderLeadAttributePills(who, e) {
   ];
   const valueForOpt = (opt) => (typeof opt === 'string' ? opt : opt.value);
 
+  // #459: her feedback -- the flag buttons should spell out "Green Flag" /
+  // "Red Flag" / "Black Flag", not just the color, so it's clear at a
+  // glance what they are.
   const flagPill = !isSFW() ? (() => {
     const arr = toPickArray(e[who].flag);
     return FLAG_COLORS.map((opt) => {
       const on = arr.includes(opt);
-      return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-flag-pick="${who}:${escapeHtml(opt)}">${escapeHtml(capTag(opt))}</span>`;
+      return `<span class="lead-attr-pill ${on ? 'active' : ''}" data-flag-pick="${who}:${escapeHtml(opt)}">${escapeHtml(capTag(opt))} Flag</span>`;
     }).join('');
   })() : '';
 
@@ -9957,29 +9991,40 @@ function renderDetail(e) {
   const statusPillRow = renderPillRow(['WIP', 'Finished', 'Discontinued'].map((s) => ({
     value: s, label: s, on: e.status === s, dataAttr: `data-status-pick="${escapeHtml(s)}"`,
   })));
+  // #458: her mockup for this panel -- Status/Rating read as plain bold
+  // underlined dark-red text (not the usual filled Stats-style box), and the
+  // quality score field is relabeled "Rating" (was "Overall"), rendered as
+  // numbered circles instead of blank filled boxes (see renderRatingIcons/
+  // .rating-icons below). Order now matches her mockup: fields, then
+  // Status/Rating, then the Merge/Delete action buttons last.
   const statusAndRatingHtml = `
-      <div class="field-row"><div class="stats-row-label" style="margin-bottom:6px;">Status</div>${statusPillRow}</div>
-      <div class="field-row"><div class="stats-row-label" style="margin-bottom:6px;">Overall</div><div class="rating-icons" data-rating="qualityRating">${renderRatingIcons(e.qualityRating, '❤️')}</div></div>
+      <div class="field-row"><div class="field-plain-label" style="margin-bottom:6px;">Status</div>${statusPillRow}</div>
+      <div class="field-row"><div class="field-plain-label" style="margin-bottom:6px;">Rating</div><div class="rating-icons" data-rating="qualityRating">${renderRatingIcons(e.qualityRating)}</div></div>
+    `;
+  const mergeDeleteHtml = `
+      <div class="field-row"><button class="detail-action-pill" data-merge-entry="${e.id}">Merge duplicate</button></div>
+      <div class="field-row"><button class="detail-action-pill" data-delete-entry="${e.id}">Delete this entry</button></div>
     `;
 
   // Display vs. edit mode for the top fields (Title, Alt Title, Novel, Author,
   // Artist, Chapters/Seasons, Status) — toggled by the pencil icon.
+  // #458: Title/Alt Title/Novel/Author/Artist read as a plain underlined
+  // fill-in-the-blank line (label + line, inline) instead of a boxed input --
+  // see .field-line-row/.field-line-input.
   let topFieldsHtml;
   topFieldsHtml = isReading ? `
-      <div class="field-row"><label>Title</label><input type="text" id="edit-title" value="${escapeHtml(e.title)}"></div>
-      <div class="field-row"><label>Alt title</label><input type="text" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
-      <div class="field-row"><label>Novel (author)</label><input type="text" id="edit-novelAuthor" placeholder="Original novel's author, if adapted" value="${escapeHtml(e.novelAuthor || '')}"></div>
-      <div class="field-row"><label>Author</label><input type="text" id="edit-author" value="${escapeHtml(e.author || '')}"></div>
-      <div class="field-row"><label>Artist</label><input type="text" id="edit-artist" value="${escapeHtml(e.artist || '')}"></div>
-      <div class="field-row"><button class="ref-btn" style="width:100%;" data-merge-entry="${e.id}">🔀 Merge duplicate</button></div>
-      <div class="field-row"><button class="ref-btn" style="width:100%;" data-delete-entry="${e.id}">✕ Delete this entry</button></div>
+      <div class="field-row field-line-row"><label>Title</label><input type="text" class="field-line-input" id="edit-title" value="${escapeHtml(e.title)}"></div>
+      <div class="field-row field-line-row"><label>Alt title</label><input type="text" class="field-line-input" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
+      <div class="field-row field-line-row"><label>Novel (author)</label><input type="text" class="field-line-input" id="edit-novelAuthor" placeholder="Original novel's author, if adapted" value="${escapeHtml(e.novelAuthor || '')}"></div>
+      <div class="field-row field-line-row"><label>Author</label><input type="text" class="field-line-input" id="edit-author" value="${escapeHtml(e.author || '')}"></div>
+      <div class="field-row field-line-row"><label>Artist</label><input type="text" class="field-line-input" id="edit-artist" value="${escapeHtml(e.artist || '')}"></div>
       ${statusAndRatingHtml}
+      ${mergeDeleteHtml}
     ` : `
-      <div class="field-row"><label>Title</label><input type="text" id="edit-title" value="${escapeHtml(e.title)}"></div>
-      <div class="field-row"><label>Alt title</label><input type="text" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
-      <div class="field-row"><button class="ref-btn" style="width:100%;" data-merge-entry="${e.id}">🔀 Merge duplicate</button></div>
-      <div class="field-row"><button class="ref-btn" style="width:100%;" data-delete-entry="${e.id}">✕ Delete this entry</button></div>
+      <div class="field-row field-line-row"><label>Title</label><input type="text" class="field-line-input" id="edit-title" value="${escapeHtml(e.title)}"></div>
+      <div class="field-row field-line-row"><label>Alt title</label><input type="text" class="field-line-input" id="edit-altTitle" placeholder="Other names this goes by..." value="${escapeHtml(e.altTitle || '')}"></div>
       ${statusAndRatingHtml}
+      ${mergeDeleteHtml}
     `;
 
 
@@ -10003,7 +10048,7 @@ function renderDetail(e) {
       <!-- 1. Cover + details -->
       <div class="panel">
         <div class="panel-title-row" data-collapsible="1" style="margin-bottom:8px;">
-          <div class="panel-title" style="margin:0;">Details</div>
+          <div class="panel-title" style="margin:0;">Rating</div>
         </div>
         <div class="split-row">
           <div>
@@ -12862,6 +12907,13 @@ function attachRootHandlers() {
   root.querySelectorAll('[data-move-section]').forEach((btn) => {
     btn.onclick = async () => {
       await moveTagSection(btn.getAttribute('data-move-section'), parseInt(btn.getAttribute('data-move-dir'), 10));
+      keepTagSearch();
+      render();
+    };
+  });
+  root.querySelectorAll('[data-move-personality-subsection]').forEach((btn) => {
+    btn.onclick = async () => {
+      await movePersonalitySubsection(btn.getAttribute('data-move-personality-subsection'), parseInt(btn.getAttribute('data-move-dir'), 10));
       keepTagSearch();
       render();
     };
