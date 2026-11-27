@@ -3925,6 +3925,59 @@ function syncComboTags(e) {
     if (!e.customTags.some((t) => t.toLowerCase() === tn.toLowerCase())) e.customTags.push(tn);
   });
 }
+// #464: her correction -- "it seems like the personality tags on the read
+// item are still not completely matching the personality breakdown in manage
+// tags." Plain tags she'd filed under Personality through the regular Tags
+// "add a tag" flow (tropes like "Orphans"/"Roommates", physical details like
+// "Glasses"/"Tattooed", manually-typed compounds like "Crybaby Top") were
+// never part of the lead-attribute/CUSTOM_PERSONALITY_WORDS system, so they
+// could never appear in the per-lead picker no matter which inner section
+// they were filed into there. Her answer: show everything there too.
+// Promoting a tag into CUSTOM_PERSONALITY_WORDS makes syncPersonalityTags()
+// start treating it as "managed" -- which means it gets stripped off any
+// entry where neither lead's customPersonality array references it yet
+// (since nothing ever picked it through this UI). To avoid silently wiping
+// that tag off every entry that currently has it, newly-promoted words get
+// backfilled onto BOTH leads' customPersonality arrays first, for every
+// entry that currently has them -- preserving the tag exactly as it already
+// behaved (entry-wide, not attributed to one lead) while making it
+// independently re-pickable per lead from here on. Runs once per app load;
+// cheap/harmless to re-run since it only ever touches tags that aren't
+// already promoted (true no-op once nothing new needs it).
+async function ensurePersonalityWordsPromoted() {
+  const managedUniverse = new Set([...STANDALONE_ATTR_TAG_UNIVERSE, ...COMBO_TAG_UNIVERSE].map((t) => t.toLowerCase()));
+  const known = allKnownPersonalityWords();
+  const counts = allTagCounts();
+  const toPromote = Object.keys(counts).filter((t) => {
+    if (isHiddenTag(t)) return false;
+    if (managedUniverse.has(t.toLowerCase())) return false;
+    if (known.has(t.toLowerCase())) return false;
+    return sectionForTag(t) === 'Personality';
+  });
+  if (!toPromote.length) return;
+  toPromote.forEach((w) => CUSTOM_PERSONALITY_WORDS.add(w));
+  await idbPut(STORE_META, { key: 'customPersonalityWords', value: Array.from(CUSTOM_PERSONALITY_WORDS) });
+  pushMetaField('customPersonalityWords', Array.from(CUSTOM_PERSONALITY_WORDS));
+  for (const e of ALL_ENTRIES) {
+    const tagsLower = (e.customTags || []).map((t) => t.toLowerCase());
+    let touched = false;
+    toPromote.forEach((w) => {
+      const wl = w.toLowerCase();
+      if (!tagsLower.includes(wl)) return;
+      if (!e.semi) e.semi = {};
+      if (!e.uke) e.uke = {};
+      const semiArr = toPickArray(e.semi.customPersonality);
+      const ukeArr = toPickArray(e.uke.customPersonality);
+      const hasSemi = semiArr.some((x) => x.toLowerCase() === wl);
+      const hasUke = ukeArr.some((x) => x.toLowerCase() === wl);
+      if (hasSemi && hasUke) return;
+      if (!hasSemi) e.semi.customPersonality = [...semiArr, w];
+      if (!hasUke) e.uke.customPersonality = [...ukeArr, w];
+      touched = true;
+    });
+    if (touched) await saveEntry(e, { silent: true });
+  }
+}
 // Lets her add her own Manage Sections buckets (e.g. "Non Human", "Romance")
 // beyond the 6 built-in ones. Case-insensitive dedupe against both the
 // built-ins and any custom sections already created. Returns true on
@@ -14105,6 +14158,13 @@ async function boot() {
     if (savedPersonalitySubsections && Array.isArray(savedPersonalitySubsections.value)) PERSONALITY_SUBSECTIONS = savedPersonalitySubsections.value;
     const savedPersonalityTagSubsection = await idbGet(STORE_META, 'personalityTagSubsection');
     if (savedPersonalityTagSubsection && savedPersonalityTagSubsection.value && typeof savedPersonalityTagSubsection.value === 'object') PERSONALITY_TAG_SUBSECTION = savedPersonalityTagSubsection.value;
+    // #464: her request -- the entry page's personality picker should show
+    // every tag she's filed under Personality in Manage Tags, not just the
+    // fixed attribute presets/words added through this picker's own search
+    // box. Runs after every piece of state it depends on (entries,
+    // TAG_SECTION_OVERRIDES, CUSTOM_PERSONALITY_WORDS, the deleted-word
+    // tombstones) has loaded above, and before the first render.
+    await ensurePersonalityWordsPromoted().catch((err) => console.error('Personality word promotion failed:', err));
     const savedTagSectionCustomOrder = await idbGet(STORE_META, 'tagSectionCustomOrder');
     if (savedTagSectionCustomOrder && Array.isArray(savedTagSectionCustomOrder.value)) TAG_SECTION_CUSTOM_ORDER = savedTagSectionCustomOrder.value;
     const savedIgnoredSugg = await idbGet(STORE_META, 'ignoredTagSuggestions');
