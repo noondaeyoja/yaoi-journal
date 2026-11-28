@@ -3789,6 +3789,18 @@ function allKnownPersonalityWords() {
 // so a multi-word preset like "Black Cat Energy" needs the same stripping
 // here or it'll never match and fall through to General.
 function isPersonalityTagKey(key) {
+  // #468: her catch -- Top/Bottom/Alpha/Omega/Muscle/Twink (and the combo
+  // crosses) kept vanishing from Manage Tags again even right after being
+  // converted into regular CUSTOM_PERSONALITY_WORDS, because this check
+  // depended entirely on that synced Set -- and it's reset at a rough edge
+  // by the Firestore meta listener on every load (a stale remote snapshot
+  // can land after the local write and clobber the in-memory copy without
+  // that always costing a mis-write back to IndexedDB, so the two can drift
+  // apart from each other, device to device, load to load). These two
+  // universes are fixed, local constants, not user-removable or synced data,
+  // so checking them directly here means classification no longer depends on
+  // that fragile sync timing at all.
+  if ([...STANDALONE_ATTR_TAG_UNIVERSE, ...COMBO_TAG_UNIVERSE].some((w) => normalizeTagKey(w) === key)) return true;
   return Array.from(allKnownPersonalityWords()).some((w) => normalizeTagKey(w) === key);
 }
 // Every Personality word currently picked for either lead on this entry,
@@ -10392,24 +10404,8 @@ function renderDetail(e) {
              #454/#456's pill+hyperlink UI, in place of the old
              renderLeadPickDropdown rows that layout used to hold). -->
         <div class="notes-lead-cols-h">
-          <div class="notes-lead-block-h" data-flag="${e.semi.flag || ''}">
-            <div class="notes-lead-top-row">
-              <div class="notes-lead-title-h">MAIN LEAD</div>
-              <div class="notes-lead-nameage-row-h">
-                <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="semi" value="${escapeHtml(e.semi.name || '')}">
-                <input type="text" class="lead-age-input" placeholder="age" data-lead-age="semi" value="${escapeHtml(e.semi.age || '')}">
-              </div>
-            </div>
-            <div class="notes-lead-body-h">
-              <label class="char-photo-slot polaroid-frame notes-lead-photo-h" style="cursor:pointer;">
-                ${renderCharPhoto(e.semi.photo)}
-                <input type="file" accept="image/*" style="display:none" data-char-photo="semi">
-              </label>
-              <div class="notes-lead-buttons-h">
-                ${renderLeadAttributePills('semi', e)}
-              </div>
-            </div>
-          </div>
+          <!-- #469: her call -- Main Character on top, Main Lead underneath
+               (was the reverse). -->
           <div class="notes-lead-block-h" data-flag="${e.uke.flag || ''}">
             <div class="notes-lead-top-row">
               <div class="notes-lead-title-h">MAIN CHARACTER</div>
@@ -10425,6 +10421,24 @@ function renderDetail(e) {
               </label>
               <div class="notes-lead-buttons-h">
                 ${renderLeadAttributePills('uke', e)}
+              </div>
+            </div>
+          </div>
+          <div class="notes-lead-block-h" data-flag="${e.semi.flag || ''}">
+            <div class="notes-lead-top-row">
+              <div class="notes-lead-title-h">MAIN LEAD</div>
+              <div class="notes-lead-nameage-row-h">
+                <input type="text" class="lead-name-input" placeholder="name text field" data-lead-name="semi" value="${escapeHtml(e.semi.name || '')}">
+                <input type="text" class="lead-age-input" placeholder="age" data-lead-age="semi" value="${escapeHtml(e.semi.age || '')}">
+              </div>
+            </div>
+            <div class="notes-lead-body-h">
+              <label class="char-photo-slot polaroid-frame notes-lead-photo-h" style="cursor:pointer;">
+                ${renderCharPhoto(e.semi.photo)}
+                <input type="file" accept="image/*" style="display:none" data-char-photo="semi">
+              </label>
+              <div class="notes-lead-buttons-h">
+                ${renderLeadAttributePills('semi', e)}
               </div>
             </div>
           </div>
