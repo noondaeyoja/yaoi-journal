@@ -4274,6 +4274,37 @@ async function convertAutomatedAttrTagsToRegularOnce() {
     console.error('Automated attribute tag conversion failed:', err);
   }
 }
+// #470: her catch -- "i dont see the basics tags in the manage tags page."
+// Top/Bottom/Alpha/Omega/Muscle/Twink were correctly filed into the Basics
+// inner section with a Personality override, but all six were still sitting
+// in USER_HIDDEN_TAG_KEYS from back when they were only ever automated tags
+// shown exclusively through the dedicated Position/Body Type/Dynamic
+// pickers -- isHiddenTag() filters a tag out of Manage Tags before it's ever
+// sorted into a section, so no amount of correct filing could make them
+// show up. One-time unhide, guarded the same way as the other migrations.
+async function unhideBasicsAttrTagsOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'basicsAttrTagsUnhidden');
+    if (done && done.value) return;
+    const keys = STANDALONE_ATTR_TAG_UNIVERSE.map((w) => normalizeTagKey(w));
+    let changed = false;
+    keys.forEach((key) => {
+      if (USER_HIDDEN_TAG_KEYS.has(key)) {
+        USER_HIDDEN_TAG_KEYS.delete(key);
+        TAG_HIDE_TS[key] = Date.now();
+        changed = true;
+      }
+    });
+    if (changed) {
+      await idbPut(STORE_META, { key: 'userHiddenTagKeys', value: Array.from(USER_HIDDEN_TAG_KEYS) });
+      await idbPut(STORE_META, { key: 'tagHideTs', value: TAG_HIDE_TS });
+      pushMetaFields({ userHiddenTagKeys: Array.from(USER_HIDDEN_TAG_KEYS), tagHideTs: TAG_HIDE_TS });
+    }
+    await idbPut(STORE_META, { key: 'basicsAttrTagsUnhidden', value: true });
+  } catch (err) {
+    console.error('Basics attribute tag unhide failed:', err);
+  }
+}
 
 // #419: one-time migration (idempotent, same pattern as the two above) that
 // merges Awards into Playlists per her request -- she said the two were
@@ -9747,9 +9778,22 @@ function renderLeadAttributePills(who, e) {
   // source of truth for those single-word labels, so a custom word matching
   // one is skipped here rather than shown a second time.
   const fixedGroupLabelsLower = new Set(groups.flatMap((g) => g.options.map((opt) => g.labelFn(opt).toLowerCase())));
+  // #470: her catch -- Cute and Gay Awakening Shock kept showing up here
+  // under Personality > Unassigned even after she'd correctly re-sorted them
+  // to General/Romance in Manage Tags, because this pool was built from
+  // CUSTOM_PERSONALITY_WORDS membership alone and never checked what section
+  // Manage Tags actually has the word filed under now. Manage Tags is the
+  // one source of truth for a tag's section, so a word only gets offered as
+  // a personality pick when sectionForTag() still says Personality -- move a
+  // word to a different section there and it disappears from this picker
+  // for every lead going forward. Same carve-out as the isHiddenTag() check
+  // right below it: a word already toggled on for THIS lead still shows (so
+  // it doesn't silently vanish out from under her with no way to turn it
+  // back off here), it just won't be offered to newly turn on elsewhere.
   const customOptions = Array.from(CUSTOM_PERSONALITY_WORDS)
     .filter((w) => !fixedGroupLabelsLower.has(w.toLowerCase()))
     .filter((w) => !isHiddenTag(w) || toPickArray(e[who].customPersonality).includes(w))
+    .filter((w) => sectionForTag(w) === 'Personality' || toPickArray(e[who].customPersonality).includes(w))
     .sort((a, b) => a.localeCompare(b));
   const customArr = toPickArray(e[who].customPersonality);
 
@@ -14435,6 +14479,7 @@ async function boot() {
         await runComboTagBackfillOnce();
         await runStandaloneAttrTagBackfillOnce();
         await convertAutomatedAttrTagsToRegularOnce();
+        await unhideBasicsAttrTagsOnce();
         runCoupleToPersonalityMigrationOnce();
       }
       render();
