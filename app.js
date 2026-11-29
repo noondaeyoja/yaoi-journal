@@ -11298,10 +11298,11 @@ function openCrossRefModal(entryId, reviewInfo) {
   const proxy = getProxyUrl();
   const apSearchUrl = 'https://www.anime-planet.com/manga/all?name=' + encodeURIComponent(e.title);
   const mgSearchUrl = 'https://www.mangago.me/r/l_search/?name=' + encodeURIComponent(e.title);
-  // #471: Dramadex has no name-search URL pattern to link straight to (no
-  // search bar on the site at all right now) -- just a plain link to browse
-  // and find the title by hand, same as "Discover" there.
-  const ddSearchUrl = 'https://www.dramadex.com/';
+  // #473: her catch -- Dramadex's search box (confirmed live: a plain GET
+  // form, action /dramas, query param "q") was missed in #471, which just
+  // linked to the homepage instead of actually searching like the other two
+  // buttons do.
+  const ddSearchUrl = 'https://www.dramadex.com/dramas?q=' + encodeURIComponent(e.title);
   openModal(`<div class="crossref-modal-title">Cross-Reference</div><div class="crossref-modal-body">
     ${reviewInfo ? `<div style="font-size:11px;color:var(--text-dim);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;">Reviewing missing cover/reference — ${reviewInfo.index + 1} of ${reviewInfo.total}</div>` : ''}
     <h3>Cross-reference "${escapeHtml(e.title)}"</h3>
