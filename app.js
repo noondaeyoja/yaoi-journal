@@ -285,6 +285,10 @@ let TAG_EDIT_MODE = false;
 // 'lead:<who>:<field>', 'tag:<section>'.
 let OPEN_DROPDOWN_ID = null;
 let TAG_ADD_AUTOFOCUS = false;  // one-shot: only steal focus into the tag input when the panel was just opened or a tag was just typed -- NOT on every background re-render (that was fighting clicks on tag-pool chips via scroll/refocus)         // whether the Tags panel is showing its editable (toggle/add/save) UI
+// #472: same one-shot autofocus idea as TAG_ADD_AUTOFOCUS, for the homepage
+// Tags filter dropdown's search box (home-tag-filter-search) -- she asked
+// for every tag search bar to behave like the entry-detail one already does.
+let HOME_TAG_FILTER_AUTOFOCUS = false;
 let TAG_ENTRIES_FILTER = null;     // which tag name the "view entries with this tag" screen is showing
 // #410: TAG_FILTER_OPEN folded into OPEN_DROPDOWN_ID (key 'home-tags') --
 let FILTERS_COLLAPSED = false;     // whether the homepage search/tabs/format/Status/Tags/Ratings&Flags block is tucked away
@@ -2861,6 +2865,9 @@ function navigate(view, entryId, opts) {
   TAG_EDIT_MODE = false;
   OPEN_DROPDOWN_ID = null;
   TAG_ADD_AUTOFOCUS = false;
+  // #472: landing on the Tags page should drop her straight into its
+  // filter box, same as every other tag search bar.
+  TAG_MGR_AUTOFOCUS = view === 'tags';
   // The side-arrow list only survives while moving between the Missing
   // cover/summary page and reads opened from it.
   if (view !== 'detail' && view !== 'missingInfo') DETAIL_NAV_LIST = null;
@@ -3554,6 +3561,11 @@ let TAG_MGR_TAB = 'active';
 let TAG_MGR_KIND = 'tags';
 // Search text to restore + re-apply after an auto tab-switch triggered by the Tag Manager search box.
 let TAG_MGR_SEARCH_PENDING = '';
+// #472: her request -- every tag search bar should drop her straight into
+// typing when it opens, same as the entry-detail "+ Add Tag" box (#451)
+// already does. One-shot flag, set true in navigate() the moment she lands
+// on the Tags page, consumed (and reset) the first time it renders.
+let TAG_MGR_AUTOFOCUS = false;
 // Tags page sort order: 'alpha' (default, A-Z), 'count' (most-used first),
 // or 'recent' (tag used on the newest entry sorts first -- see
 // tagLatestAddedMap(), since tags don't carry their own timestamp). Not
@@ -3578,11 +3590,11 @@ async function setSuggestionsCollapsed(collapsed) {
 let HOME_COLLAPSED_SECTIONS = new Set();
 let HOME_EXPANDED_SECTIONS = new Set();
 const HOME_SECTION_CAP = 12;
-// #455: her follow-up feedback -- every homepage section (Recents, each
-// Shelf row, Playlists) goes back to a one-item-visible carousel with side
-// arrows instead of the multi-card grid + "Show all" button. Current index
-// remembered per-row here (not persisted -- resets on reload, same as the
-// old HOME_EXPANDED_SECTIONS expansion state did).
+// #471: Recents is now the only homepage section still paged with a
+// carousel (side arrows, one batch of 6 at a time) -- its current index per
+// row, not persisted, resets on reload same as HOME_EXPANDED_SECTIONS
+// expansion state always has. Every other section went back to
+// HOME_EXPANDED_SECTIONS + the capped grid below (see homeCappedGridHtml).
 let HOME_CAROUSEL_INDEX = {};
 document.addEventListener('click', (ev) => {
   const b = ev.target && ev.target.closest && ev.target.closest('[data-home-show-all]');
@@ -4083,8 +4095,26 @@ async function dismissTagSuggestion(sig) {
 // Strips blocked/deleted tag names out of a list of incoming tags (from a
 // cross-reference pull, suggested match, etc.) before merging them into an
 // entry, so they're never (re-)imported in the first place.
+//
+// #472: her recurring-duplicate-tags report ("cute, idiot and idiot-dummy,
+// stoic, etc") traced back to here. The manual "+ Add Tag" box (see the
+// Enter-key handler's `canonical` lookup below) already reuses whatever
+// casing/spacing she already has for a tag instead of letting a fresh-typed
+// variant sit beside it -- but this cross-reference path never did the same
+// check, so any tag pulled in from Anime-Planet/MangaGo/Dramadex/MyAnimeList
+// that happened to use different casing than what she already had ("jealous"
+// scraped vs. her own "Jealous") landed as a brand-new, separate tag string
+// instead of folding into the existing one. Merging duplicates in Tag
+// Manager only ever fixed the pair in front of her at that moment -- the
+// next reference pull on a different entry could (and did) reintroduce the
+// same mismatch, which is why it kept coming back even though she'd merged
+// before. Now it reuses the existing spelling the same way the manual box
+// does, so a pull never creates a second copy of a tag she already has.
 function sanitizeIncomingTags(tags) {
-  return (tags || []).filter((t) => !isHiddenTag(t));
+  const allGlobalTags = Object.keys(allTagCounts());
+  return (tags || [])
+    .filter((t) => !isHiddenTag(t))
+    .map((t) => allGlobalTags.find((g) => normalizeTagKey(g) === normalizeTagKey(t)) || t);
 }
 async function recordDeletedTag(name) {
   DELETED_TAG_KEYS.add(normalizeTagKey(name));
@@ -4306,6 +4336,66 @@ async function unhideBasicsAttrTagsOnce() {
   }
 }
 
+// #472: one-time cleanup for the duplicate-tag casing/spacing bug (see
+// sanitizeIncomingTags' comment for the root cause this is paired with --
+// that fix stops NEW duplicates from forming; this collapses the ones
+// already sitting in the library, like Cute/cute, Stoic/stoic, CEO/Ceo,
+// Contract Marriage/Contract marriage, Roommates/room mates). For every
+// group of tag strings that share a normalizeTagKey, picks whichever
+// spelling is already used on the most entries (ties broken alphabetically,
+// so it's deterministic) and rewrites every entry to use only that
+// spelling -- same "pick a canonical form" idea as her own Suggestions-box
+// merges, just covering the whole library in one idempotent pass instead of
+// needing her to find and merge each pair by hand.
+async function runTagCaseDedupeOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'tagCaseDedupeDone');
+    if (done && done.value) return;
+    const counts = allTagCounts();
+    const byKey = {};
+    Object.keys(counts).forEach((name) => {
+      const key = normalizeTagKey(name);
+      (byKey[key] || (byKey[key] = [])).push(name);
+    });
+    const canonicalFor = {};
+    Object.keys(byKey).forEach((key) => {
+      const variants = byKey[key];
+      if (variants.length < 2) return;
+      variants.sort((a, b) => (counts[b] - counts[a]) || a.localeCompare(b));
+      canonicalFor[key] = variants[0];
+    });
+    if (Object.keys(canonicalFor).length) {
+      const fix = (list) => {
+        if (!list || !list.length) return { list, changed: false };
+        let changed = false;
+        const out = [];
+        list.forEach((t) => {
+          const canon = canonicalFor[normalizeTagKey(t)];
+          const val = canon || t;
+          if (val !== t) changed = true;
+          if (!out.includes(val)) out.push(val);
+        });
+        return { list: out, changed };
+      };
+      let touched = 0;
+      for (const e of ALL_ENTRIES) {
+        const tagsFix = fix(e.tags);
+        const customFix = fix(e.customTags);
+        if (tagsFix.changed || customFix.changed) {
+          e.tags = tagsFix.list;
+          e.customTags = customFix.list;
+          await saveEntry(e, { silent: true });
+          touched++;
+        }
+      }
+      if (touched) console.log(`Tag case-dedupe: cleaned up ${touched} entries.`, canonicalFor);
+    }
+    await idbPut(STORE_META, { key: 'tagCaseDedupeDone', value: true });
+  } catch (err) {
+    console.error('Tag case-dedupe migration failed:', err);
+  }
+}
+
 // #419: one-time migration (idempotent, same pattern as the two above) that
 // merges Awards into Playlists per her request -- she said the two were
 // redundant and wanted to keep only Playlists. Collection membership
@@ -4443,12 +4533,18 @@ function renderCoverCard(e, reviewMode) {
 // Homepage shelf/suggested-matches sections — the header is a toggle (tap
 // to expand/collapse, state remembered per-row in HOME_COLLAPSED_SECTIONS,
 // synced like every other UI toggle in the app), same idea as the "Hide
-// Filters" toggle above the filter panel. #455: her follow-up feedback --
-// back to a one-item-visible carousel with side arrows to scroll through a
-// section's contents, instead of the multi-card grid + "Show all" button.
+// Filters" toggle above the filter panel.
+// #471: her catch -- the #455/#457 carousel (fixed 6-wide grid + side
+// arrows, every homepage section) squeezed every cover down to fit beside
+// the arrows, especially bad on mobile. Only Recents keeps the arrow
+// carousel now (it's the one section she actually wants to page through);
+// everything else (each Shelf row, Suggested Matches, Playlists) goes back
+// to the plain capped grid + "Show all" button from before #455.
 function homeSectionHtml(rowId, title, count, innerHtml) {
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
-  const body = Array.isArray(innerHtml) ? homeCarouselBodyHtml(rowId, innerHtml) : `<div class='cover-grid'>${innerHtml}</div>`;
+  const body = !Array.isArray(innerHtml) ? `<div class='cover-grid'>${innerHtml}</div>`
+    : rowId === 'row-recents' ? homeCarouselBodyHtml(rowId, innerHtml)
+    : homeCappedGridHtml(rowId, innerHtml);
   return `
     <div class='panel home-section-panel'>
       <div class='panel-title-row home-section-title' data-toggle-home-section='${rowId}' style='cursor:pointer;'>
@@ -4459,14 +4555,8 @@ function homeSectionHtml(rowId, title, count, innerHtml) {
       </div>
     </div>`;
 }
-// #457: her follow-up feedback -- back to the regular 6-per-line grid look
-// for the items actually on screen, but still only ONE such line visible at
-// a time per homepage section (Recents, each Shelf row, Playlists via
-// collectionRowHtml below), with left/right arrows to page through the rest
-// in batches of 6 rather than one-at-a-time (#455's original carousel).
-// extraHtml (the Playlist "+ Add a read" tile) still renders beside the
-// arrows, outside the paged grid itself, so it's always reachable without
-// having to arrow all the way through.
+// #457 (then #471): Recents is the one homepage section that still pages
+// through its contents one batch of 6 at a time with side arrows.
 const HOME_CAROUSEL_PAGE_SIZE = 6;
 function homeCarouselBodyHtml(rowId, items, extraHtml) {
   if (!items.length) return `<div class="home-carousel-row">${extraHtml || ''}</div>`;
@@ -4488,6 +4578,26 @@ function homeCarouselBodyHtml(rowId, items, extraHtml) {
       </div>
       ${pageCount > 1 ? `<div class="home-carousel-counter">${start + 1}–${end} / ${items.length}</div>` : ''}
     </div>`;
+}
+// #471: her request -- every homepage container except Recents goes back
+// to the plain responsive card grid (same .cover-grid used on the Playlist
+// detail page), capped at HOME_SECTION_CAP items with a "Show all" button
+// to reveal the rest -- the actual pre-#455 design. HOME_SECTION_CAP/
+// HOME_EXPANDED_SECTIONS and the [data-home-show-all] click handler were
+// never removed when #455 replaced this with the carousel (just
+// disconnected), so this just reconnects them. Covers already lazy-load
+// (loading="lazy" in renderCoverCard), so this cap is about keeping the
+// number of DOM nodes painted on first load small for a section that could
+// genuinely run into the hundreds (Plan to Read, say) -- "Show all" only
+// ever builds the rest once she actually taps it. (HOME_SECTION_CAP is
+// declared up near HOME_EXPANDED_SECTIONS, where it's always been.)
+function homeCappedGridHtml(rowId, items, extraHtml) {
+  const expanded = HOME_EXPANDED_SECTIONS.has(rowId);
+  const shown = expanded ? items : items.slice(0, HOME_SECTION_CAP);
+  const showAllBtn = !expanded && items.length > HOME_SECTION_CAP
+    ? `<button type="button" class="ref-btn home-show-all-btn" data-home-show-all="${rowId}">Show all ${items.length} ›</button>`
+    : '';
+  return `<div class='cover-grid'>${extraHtml || ''}${shown.join('')}</div>${showAllBtn}`;
 }
 
 // Permanent homepage section, sitting right below Suggested Matches and
@@ -4722,11 +4832,10 @@ function collectionRowHtml(c) {
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
   const members = collectionMembers(c);
   const icon = c.id === 'sys-favorites' ? '💜' : c.id === 'sys-artwork' ? '🎨' : c.id === 'sys-funny' ? '😂' : c.id === 'sys-onhd' ? '💾' : c.id === 'sys-hentai' ? '💦' : '📜';
-  // #455: same carousel treatment as every other homepage section -- the
-  // "+ Add a read" tile stays pinned beside the arrows (a fixed, always-
-  // reachable action) rather than being one of the items she has to arrow
-  // through.
-  const addTile = `<div class="cover-card coll-add-tile home-carousel-add" data-coll-add-read="${escapeHtml(c.id)}" title="Add a read">
+  // #471: back to the plain capped grid like every other non-Recents
+  // section -- the "+ Add a read" tile stays pinned first/always-visible
+  // rather than counting toward the cap or getting hidden behind "Show all".
+  const addTile = `<div class="cover-card coll-add-tile" data-coll-add-read="${escapeHtml(c.id)}" title="Add a read">
       <div class="cover-thumb coll-add-thumb"><span>＋</span></div>
       <div class="cover-title">Add a read</div>
     </div>`;
@@ -4737,7 +4846,7 @@ function collectionRowHtml(c) {
         <button type='button' class='coll-open-btn' data-coll-open='${escapeHtml(c.id)}'>Open ›</button>
       </div>
       <div class='home-section-body ${collapsed ? 'collapsed' : ''}' id='${rowId}'>
-        ${homeCarouselBodyHtml(rowId, members.map((e) => renderCoverCard(e)), addTile)}
+        ${homeCappedGridHtml(rowId, members.map((e) => renderCoverCard(e)), addTile)}
       </div>
     </div>`;
 }
@@ -4923,15 +5032,18 @@ function statsRowHtml(labelText, key, contentHtml, labelClass) {
     </div></div>`;
 }
 // #457: her feedback -- Shelf/Format/Playlist should look like a Manage Tags
-// section (centered, underlined title at top; pills directly underneath,
-// no separate background box) instead of the old pink-label-left/content-box
-// row. Reuses the exact tag-manage-section/-header/-title/-tags classes the
-// Manage Tags page already built for this, so the two looks stay identical
-// and a future style change to one updates both automatically.
+// section (centered, underlined title at top; pills directly underneath).
+// #472: her follow-up -- drop the bordered box itself (keep items within the
+// same horizontal margin it used to mark) without touching the real Manage
+// Tags page, which still uses its own bordered .tag-manage-section look. This
+// used to literally reuse tag-manage-section/-header/-title/-tags, which is
+// exactly why a naive border removal here would have also stripped borders
+// off Manage Tags -- now on its own separate stats-section/-header/-title/
+// -tags classes instead, so the two can never drift into each other again.
 function statsPillRowHtml(labelText, contentHtml) {
-  return `<div class="tag-manage-section">
-      <div class="tag-manage-section-header"><div class="tag-manage-section-title">${escapeHtml(labelText)}</div></div>
-      <div class="tag-manage-section-tags">${contentHtml}</div>
+  return `<div class="stats-section">
+      <div class="stats-section-header"><div class="stats-section-title">${escapeHtml(labelText)}</div></div>
+      <div class="stats-section-tags">${contentHtml}</div>
     </div>`;
 }
 
@@ -9897,6 +10009,47 @@ function renderCharPhoto(photo) {
   return photo ? `<img src="${photo}" alt="">` : '📷';
 }
 
+// #471: her catch -- "there is no image in the read item but when i pull
+// from the reference site, it doesn't pull in the cover." Every one of the
+// three "accept a match" paths below used to just point e.coverUrl straight
+// at the reference site's own image URL -- a cross-origin hotlink, and
+// plenty of these quietly fail to load once they're not being requested
+// from the source site's own page (the broken-image <img onerror> just
+// hides it, so nothing ever surfaced the failure). Fix, per her request:
+// download the actual image bytes through the Apps Script proxy (no CORS/
+// hotlink restriction server-side, since it's a server fetch, not a
+// browser one) and store the result exactly the way a manually-uploaded
+// cover is -- compressed data: URL first, then hand off to Drive in the
+// background -- instead of a link that can rot. Falls back to the old
+// hotlink behavior if the download fails for any reason (no proxy
+// configured, image too large, network hiccup) so a cover is never worse
+// off than before this fix.
+async function applyReferenceCover(e, coverUrl) {
+  if (!coverUrl || e.coverUrl) return;
+  const proxy = getProxyUrl();
+  if (proxy) {
+    try {
+      const resp = await fetch(proxy + '?action=fetchImage&url=' + encodeURIComponent(coverUrl));
+      const json = await resp.json();
+      if (json && json.dataUrl) {
+        const compressed = await compressDataUrlHarder(json.dataUrl, 700, 0.82);
+        e.coverUrl = compressed;
+        tryUploadImageToDrive(compressed, `${e.id}-cover.jpg`).then((fileId) => {
+          if (!fileId) return;
+          const fresh = getEntry(e.id);
+          if (!fresh) return;
+          fresh.coverDriveId = fileId;
+          saveEntry(fresh);
+        });
+        return;
+      }
+    } catch (err) {
+      console.error('Cover embed failed, falling back to hotlink:', err);
+    }
+  }
+  e.coverUrl = coverUrl;
+}
+
 // Yaoi/BL titles are notorious for having several names (English, romanized,
 // native-script) floating around. When a reference-platform match gives us a
 // different (usually more "official") title, keep every prior name around by
@@ -9925,7 +10078,7 @@ async function applySuggestedMatch(entryId) {
   // later re-match/re-confirm (including bad placeholder art some
   // reference sites serve for licensed/delisted titles). Now: once ANY
   // cover exists, only a deliberate re-upload can replace it.
-  if (sm.coverUrl && !e.coverUrl) e.coverUrl = sm.coverUrl;
+  await applyReferenceCover(e, sm.coverUrl);
   if (sm.url) { e.referenceUrl = sm.url; e.referenceSite = sm.site || 'Anime-Planet'; e.referenceStatus = 'confirmed'; }
   if (sm.summary) e.summaryCache = sm.summary;
   if (sm.tags && sm.tags.length) {
@@ -10415,19 +10568,11 @@ function renderDetail(e) {
              a Manage Tags section (title/divider/pills), dividers between
              each the same way Manage Tags separates its own sections. -->
         ${statsPillRowHtml('Shelf', shelfSelect)}
-        <div class="tag-manage-section-divider"></div>
+        <div class="stats-section-divider"></div>
         ${statsPillRowHtml('Format', mediaFormatSelect)}
-        <div class="tag-manage-section-divider"></div>
+        <div class="stats-section-divider"></div>
         ${statsCollectionRowHtml(e, 'playlist')}
         </div>
-      </div>
-
-      <!-- 1a2. Tags -->
-      <div class="panel">
-        <div class="panel-title-row" data-collapsible="1" style="margin-bottom:10px;">
-          <div class="panel-title" style="margin:0;">Tags</div>
-        </div>
-        <div class="tag-sections">${renderTagChipsInline(e)}</div>
       </div>
 
       <!-- 3. Notes -->
@@ -10486,6 +10631,18 @@ function renderDetail(e) {
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- #472: her follow-up -- the standalone Tags panel (previously
+             "1a2. Tags" above) retired entirely; its search bar + applied-
+             tags display move in here instead, right above the notes
+             toolbar/editor, under their own centered/underlined sub-header.
+             Always visible (no collapse toggle, unlike the old panel's
+             title row) -- same .tag-sections markup/width (100%) as before,
+             just a new home for it. -->
+        <div class="notes-tags-section">
+          <div class="notes-tags-title">Tags</div>
+          <div class="tag-sections">${renderTagChipsInline(e)}</div>
         </div>
 
         <div class="notes-toolbar">
@@ -10680,7 +10837,7 @@ function renderSettingsPanel() {
         <textarea readonly style="width:100%;height:60px;font-size:10px;font-family:monospace;" onclick="this.select()">${escapeHtml(bookmarkletHref())}</textarea>
         <p style="font-weight:300;font-size:12px;margin:10px 0 4px;">Each time you need it:</p>
         <ol style="font-weight:300;font-size:11.5px;color:var(--text-dim);margin:0 0 0 18px;padding:0;">
-          <li>Open the title's page on Anime-Planet or MangaGo.</li>
+          <li>Open the title's page on Anime-Planet, MangaGo, or Dramadex (for AI BL titles).</li>
           <li>Tap your "Get Info" bookmark.</li>
           <li>Come back to Yaoi Journal, open that entry, tap Cross-reference → Paste from clipboard.</li>
         </ol>
@@ -11141,16 +11298,21 @@ function openCrossRefModal(entryId, reviewInfo) {
   const proxy = getProxyUrl();
   const apSearchUrl = 'https://www.anime-planet.com/manga/all?name=' + encodeURIComponent(e.title);
   const mgSearchUrl = 'https://www.mangago.me/r/l_search/?name=' + encodeURIComponent(e.title);
+  // #471: Dramadex has no name-search URL pattern to link straight to (no
+  // search bar on the site at all right now) -- just a plain link to browse
+  // and find the title by hand, same as "Discover" there.
+  const ddSearchUrl = 'https://www.dramadex.com/';
   openModal(`<div class="crossref-modal-title">Cross-Reference</div><div class="crossref-modal-body">
     ${reviewInfo ? `<div style="font-size:11px;color:var(--text-dim);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;">Reviewing missing cover/reference — ${reviewInfo.index + 1} of ${reviewInfo.total}</div>` : ''}
     <h3>Cross-reference "${escapeHtml(e.title)}"</h3>
     ${proxy ? '' : `<div style="background:var(--pink-soft);color:var(--pink);padding:8px 10px;border-radius:8px;font-size:12px;margin-bottom:10px;">No proxy URL set yet. Add one in the Settings panel (Database mode) to enable live fetching — see the setup notes I gave you.</div>`}
-    <p style="font-size:12.5px;color:var(--text-dim);">1. Find the title on Anime-Planet or MangaGo, then paste its page URL below.</p>
+    <p style="font-size:12.5px;color:var(--text-dim);">1. Find the title on Anime-Planet, MangaGo, or Dramadex (AI BL titles), then paste its page URL below.</p>
     <div style="display:flex;gap:8px;margin-bottom:10px;">
       <a class="ref-btn" href="${apSearchUrl}" target="_blank" style="flex:1;text-align:center;text-decoration:none;">🔍 Anime-Planet ↗</a>
       <a class="ref-btn" href="${mgSearchUrl}" target="_blank" style="flex:1;text-align:center;text-decoration:none;">🔍 MangaGo ↗</a>
+      <a class="ref-btn" href="${ddSearchUrl}" target="_blank" style="flex:1;text-align:center;text-decoration:none;">🔍 Dramadex ↗</a>
     </div>
-    <div class="field-row"><label>Anime-Planet or MangaGo URL</label><input type="text" id="crossref-url" placeholder="https://www.anime-planet.com/manga/... or https://www.mangago.me/..."></div>
+    <div class="field-row"><label>Anime-Planet, MangaGo, or Dramadex URL</label><input type="text" id="crossref-url" placeholder="https://www.anime-planet.com/manga/... or https://www.dramadex.com/dramas/..."></div>
     <div class="modal-actions">
       <button class="btn-ghost" data-close-modal="1">Cancel</button>
       <button class="btn-primary" data-fetch-ref="${entryId}">Preview</button>
@@ -11291,8 +11453,18 @@ function hdBookmarkletSource() {
     data = { site: 'Anime-Planet', sourceUrl: url, title: title, altTitle: alt, coverUrl: meta('og:image'), summary: meta('og:description'), tags: tags, author: author, artist: artist };
   } else if (url.indexOf('mangago.me') > -1) {
     data = { site: 'MangaGo', sourceUrl: url, title: meta('og:title'), altTitle: '', coverUrl: meta('og:image'), summary: meta('og:description'), tags: [], author: '', artist: '' };
+  } else if (url.indexOf('dramadex.com') > -1) {
+    // #471: her request -- a second reference platform for her "AI BL"
+    // tagged entries (AI-generated short-form BL dramas), which
+    // Anime-Planet/MangaGo don't have at all. Same og: meta shape as the
+    // other two; hashtags are <a href="/dramas/tag/slug">Label</a> links.
+    var ddTitle = meta('og:title').replace(/\s*\|\s*Dramadex$/i, '').trim();
+    var ddTagRe = new RegExp('<a[^>]+href=' + Q + '/dramas/tag/[^' + Q + ']+' + Q + '[^>]*>([^<]+)</a>', 'g');
+    var ddTags = [], ddtm;
+    while ((ddtm = ddTagRe.exec(html)) !== null) { var ddt = dec(ddtm[1]).trim(); if (ddt && ddTags.indexOf(ddt) === -1) ddTags.push(ddt); }
+    data = { site: 'Dramadex', sourceUrl: url, title: ddTitle, altTitle: '', coverUrl: meta('og:image'), summary: meta('og:description'), tags: ddTags, author: '', artist: '' };
   } else {
-    alert('Open an Anime-Planet or MangaGo title page first, then tap this bookmarklet.');
+    alert('Open an Anime-Planet, MangaGo, or Dramadex title page first, then tap this bookmarklet.');
     return;
   }
   var text = JSON.stringify(data);
@@ -11473,7 +11645,7 @@ async function confirmReference(entryId) {
   const data = previewEl._pendingData;
   const url = previewEl._pendingUrl;
   const e = getEntry(entryId);
-  if (data.coverUrl && !e.coverUrl) e.coverUrl = data.coverUrl; // #355: same broadened guard as applySuggestedMatch
+  await applyReferenceCover(e, data.coverUrl); // #471: proxy-backed download+embed instead of a raw hotlink
   e.referenceUrl = url;
   e.referenceSite = data.site || (url.includes('myanimelist') ? 'MyAnimeList' : 'MangaDex');
   e.referenceStatus = 'confirmed';
@@ -11734,12 +11906,16 @@ function attachRootHandlers() {
     };
   });
   const homeTagFilterSearch = root.querySelector('#home-tag-filter-search');
-  if (homeTagFilterSearch) homeTagFilterSearch.oninput = () => {
-    const q = homeTagFilterSearch.value.toLowerCase();
-    root.querySelectorAll('#home-tag-pool .tag-pool-chip').forEach((chip) => {
-      chip.style.display = chip.getAttribute('data-toggle-home-tag').toLowerCase().includes(q) ? '' : 'none';
-    });
-  };
+  if (homeTagFilterSearch) {
+    homeTagFilterSearch.oninput = () => {
+      const q = homeTagFilterSearch.value.toLowerCase();
+      root.querySelectorAll('#home-tag-pool .tag-pool-chip').forEach((chip) => {
+        chip.style.display = chip.getAttribute('data-toggle-home-tag').toLowerCase().includes(q) ? '' : 'none';
+      });
+    };
+    // #472: drop straight into typing the instant this dropdown opens.
+    if (HOME_TAG_FILTER_AUTOFOCUS) { homeTagFilterSearch.focus(); HOME_TAG_FILTER_AUTOFOCUS = false; }
+  }
   const tagMsClear = root.querySelector('[data-tag-ms-clear]');
   if (tagMsClear) tagMsClear.onclick = () => { STATE.tagFilters = []; render(); };
   wireSearchablePickPanel(root, 'home-playlist-search', 'home-playlist-pool');
@@ -13053,7 +13229,12 @@ function attachRootHandlers() {
     tagmgrSearch.focus();
     const vlen = tagmgrSearch.value.length;
     tagmgrSearch.setSelectionRange(vlen, vlen);
+  } else if (tagmgrSearch && TAG_MGR_AUTOFOCUS) {
+    // #472: fresh arrival on the Tags page (no pending search text to
+    // restore) -- still drop her straight into typing.
+    tagmgrSearch.focus();
   }
+  if (tagmgrSearch) TAG_MGR_AUTOFOCUS = false;
   root.querySelectorAll('[data-tagmgr-view]').forEach((el) => {
     el.onclick = () => {
       TAG_ENTRIES_FILTER = el.getAttribute('data-tagmgr-view');
@@ -13398,7 +13579,7 @@ function attachRootHandlers() {
       const e = getEntry(id);
       const sm = e && e.suggestedMatch;
       if (!sm) return;
-      if (sm.coverUrl && !e.coverUrl) e.coverUrl = sm.coverUrl; // #355: same broadened guard as applySuggestedMatch
+      await applyReferenceCover(e, sm.coverUrl); // #471: same proxy-backed embed as applySuggestedMatch/confirmReference
       if (sm.url) { e.referenceUrl = sm.url; e.referenceSite = sm.site || 'Anime-Planet'; e.referenceStatus = 'confirmed'; }
       if (sm.summary) e.summaryCache = sm.summary;
       if (sm.tags && sm.tags.length) {
@@ -13542,6 +13723,8 @@ document.addEventListener('click', async (ev) => {
     // mechanism the "Tag added" chain-add flow already uses, just fired on
     // open instead of after a save.
     if (wasOpening && key === TAG_ADD_ALL_KEY) TAG_ADD_AUTOFOCUS = true;
+    // #472: same treatment for the homepage Tags filter dropdown's search box.
+    if (wasOpening && key === 'home-tags') HOME_TAG_FILTER_AUTOFOCUS = true;
     render();
     return;
   }
@@ -14481,6 +14664,7 @@ async function boot() {
         await convertAutomatedAttrTagsToRegularOnce();
         await unhideBasicsAttrTagsOnce();
         runCoupleToPersonalityMigrationOnce();
+        runTagCaseDedupeOnce();
       }
       render();
       // A genuinely brand-new account (no entries/reactions/H images ever

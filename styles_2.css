@@ -1,0 +1,1670 @@
+:root {
+/* #454: retro-Asian aesthetic overhaul -- 4-color palette (cream / dark red /
+   mustard / teal), extracted from her reference mockup. Legacy variable
+   NAMES are kept (--navy, --pink, --cyan, --purple, --yellow, ...) so the
+   ~400 existing var() references across this file don't all need renaming --
+   only their VALUES change, repointed to the new palette below. Two new
+   semantic vars (--text-on-dark, --text-on-header) are added for the
+   confirmed background/text pairings: cream bg -> dark-red text, dark-red
+   bg -> cream text, mustard bg -> teal text, teal bg -> mustard text. */
+--cream: #F1E2D0;
+--darkred: #933531;
+--mustard: #D7A252;
+--teal: #3E5C66;
+--text-on-dark: #F1E2D0;   /* cream text, for dark-red or near-black fills */
+--text-on-header: #D7A252; /* mustard text, for teal header bars / tag pills */
+
+--navy: #933531;          /* was near-black chrome -- now dark red chrome */
+--navy-2: #F1E2D0;        /* input/dropzone fill — cream */
+--card: #fbf4ea;          /* panel background — warm off-white cream */
+--card-2: #F1E2D0;        /* secondary panel fill / hover / table header — cream */
+--border: #933531;        /* dark red borders everywhere */
+--purple: #3E5C66;        /* was Neon Purple -- now teal (gradient/accent role) */
+--purple-soft: #dce6e6;   /* light teal tint */
+--pink: #933531;          /* was Sunset Pink -- now dark red (generic active/accent) */
+--pink-soft: #ecd9d6;     /* light dark-red tint */
+--cyan: #3E5C66;          /* was Vice Cyan -- now teal (dropdown fill accent) */
+--yellow: #D7A252;        /* was accent yellow -- now mustard */
+--yellow-soft: #f2e1c3;   /* light mustard tint */
+--text: #933531;          /* primary text — dark red on cream/light backgrounds */
+--text-dim: #8a6962;      /* secondary/dim text — muted brownish-red */
+--green-flag: #22b56a;
+--red-flag: #ef4444;
+--black-flag: #3a3d52;
+--bg-cyan: #F1E2D0;       /* page background option 1 — cream */
+--bg-pink: #ecd9d6;       /* page background option 2 */
+--bg-purple: #dce6e6;     /* page background option 3 */
+--cyan-fill: #3E5C66;     /* dropdown fill color — teal */
+--radius: 0;
+--radius-sm: 0;
+--safe-top: env(safe-area-inset-top, 0px);
+--global-header-h: calc(58px + var(--safe-top));
+}
+
+/* #454: Roboto Condensed -- Light for body text, Regular for container
+   headings (applied below via .panel-title/.panel-title-row). */
+@import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@300;400;700&display=swap');
+body { font-family: 'Roboto Condensed', Arial, sans-serif; font-weight: 300; }
+
+:root {
+  /* #454: subtle paper-grain "stamp" texture -- see the end of this file for
+     where it's actually applied (has to come after every other background
+     rule in the cascade, or those rules' `background:` shorthand would
+     reset it back to none). */
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.05 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+margin: 0;
+height: 100%;
+color: var(--text);
+font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+/* Pairs with the .bottom-nav fix below: vertical rubber-band overscroll
+   (bouncing past the top/bottom of the page) is the other half of the
+   iOS "floating footer" bug -- each bounce briefly resizes the visible
+   viewport, which is exactly when a `position: fixed` bar visibly jumps.
+   Killing the vertical bounce removes that trigger. Left at `auto` so
+   horizontal edge-swipe (setupEdgeSwipe, below) and normal horizontal
+   scrollers like .bottom-nav itself still work. */
+overscroll-behavior-y: none;
+}
+
+/* #457: her "get rid of the blue grid, it should be cream everywhere" --
+   there's never been a UI to pick a page background since #454 (one fixed
+   palette, see the removed-picker note in the Account panel), but a stale
+   data-bg value synced from before that (grid/grid-blue/pink/purple) could
+   still override it, which is exactly what was happening here. Background
+   is now unconditionally cream, full stop -- every data-bg override below
+   (including the old Moleskine grid/grid-blue block that used to sit here)
+   is gone. */
+body {
+background-color: var(--cream);
+min-height: 100vh;
+/* 100vh is the layout viewport, which on mobile Safari stays sized for
+   the collapsed toolbar even while the real, visible viewport is
+   shorter -- every toolbar show/hide after that is a viewport-height
+   mismatch the page has to reflow around, which is what makes a `fixed`
+   bottom bar appear to jump. `100dvh` ("dynamic viewport height")
+   tracks the actual visible area instead; kept as a second declaration
+   so older browsers that don't understand `dvh` just keep the 100vh
+   fallback above. */
+min-height: 100dvh;
+}
+
+button, input, textarea, select { font-family: inherit; }
+
+a { color: var(--pink); }
+/* ---------- Global persistent header (every screen) ---------- */
+.global-header {
+position: sticky; top: 0; z-index: 40; height: var(--global-header-h); box-sizing: border-box;
+display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) 14px 8px;
+background: var(--purple); border-bottom: 2px solid var(--border);
+}
+/* #471: her catch -- this pill was still the old bright cyan from before
+   the teal/cream/dark-red redesign (same leftover-palette issue as the
+   Playlists panel header was, #465). Dark-red fill / cream text is the
+   same confirmed pairing (--text-on-dark) used everywhere else a dark-red
+   surface needs text on it. */
+.global-header-brand {
+display: flex; align-items: center; gap: 6px; cursor: pointer; flex-shrink: 0;
+background: var(--darkred); border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 12px;
+}
+.global-header-logo { font-size: 17px; line-height: 1; }
+.global-header-logo img { display: block; height: 22px; width: auto; border-radius: 0; }
+.global-header-title { font-weight: 800; font-size: 13px; letter-spacing: .01em; white-space: nowrap; color: var(--text-on-dark); }
+.global-search-bar {
+flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+background: var(--pink); border: 1.5px solid var(--border); border-radius: 999px;
+padding: 8px 16px; margin-bottom: 0;
+}
+.global-search-bar > span { color: #ffffff; }
+.global-search-bar input { background: transparent; border: none; outline: none; color: #ffffff; width: 100%; font-size: 13.5px; }
+.global-search-bar input::placeholder { color: rgba(255,255,255,.85); }
+
+.drive-reconnect-banner {
+display: flex; align-items: center; justify-content: space-between; gap: 10px;
+background: var(--yellow-soft); color: var(--text); border-bottom: 1.5px solid var(--border);
+padding: 8px 14px; font-size: 12px; font-weight: 700;
+}
+.drive-reconnect-banner button {
+background: var(--yellow); color: var(--text); border: 1.5px solid var(--border); border-radius: 0;
+padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+}
+
+.app-header {
+/* #311: reverted from sticky to static per user request -- the sticky scroll-hide mechanism kept getting stuck mid-transition no matter what fix was tried. Scroll to the top to see the filters/tabs again. */
+/* #418: position:static meant z-index:30 below was silently ignored (z-index
+   only applies to positioned elements), while backdrop-filter still forced
+   this header into its own stacking context -- so its dd-panel popups (Tags,
+   etc.) were painted UNDER <main>'s later content instead of above it,
+   letting the Recents/Currently Reading section counts show through the
+   open Tags list. position:relative keeps this in normal document flow
+   exactly like static (no top/left offset, so nothing sticks or shifts) but
+   makes the z-index actually apply, raising the header -- and any popup it
+   opens -- above <main>. */
+position: relative; z-index: 30;
+background: var(--bg-cyan);
+backdrop-filter: blur(10px);
+border-bottom: 1px solid var(--border);
+padding: 10px 12px 8px;
+/* #416: was overflow:hidden (leftover from the old sticky/collapsing header,
+   #311), which clipped any dd-panel popup opened from the filter row the
+   moment it extended past this box's own (short) height -- that's the
+   "dropdown clipped by the size of the filter box" bug. Nothing here still
+   depends on clipping now that the header is static, not collapsing. */
+overflow: visible;
+transition: max-height .25s ease, opacity .2s ease, padding-top .25s ease, padding-bottom .25s ease, border-bottom-width .25s ease;
+}
+.brand-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.brand-row h1 { font-size: 18px; margin: 0; letter-spacing: .01em; }
+.brand-row h1 .egg { margin-right: 4px; }
+
+.search-bar {
+display: flex; align-items: center; gap: 8px;
+background: var(--card); border: 1px solid var(--border); border-radius: 0;
+padding: 8px 14px; margin-bottom: 8px;
+}
+.search-bar input {
+background: transparent; border: none; outline: none; color: var(--text); width: 100%; font-size: 14px;
+}
+.search-bar input::placeholder { color: var(--text-dim); }
+
+.tab-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.tab-pill {
+flex: 1; text-align: center; padding: 8px 6px; border-radius: 0; font-size: 13px; font-weight: 700;
+background: var(--card); color: var(--text-dim); border: 1px solid var(--border);
+}
+.tab-pill.active { background: linear-gradient(135deg, var(--purple), var(--pink)); color: #ffffff; border-color: transparent; }
+.tab-pill.fav.active { background: var(--pink); color: #ffffff; }
+.tab-pill.drive { font-size: 11.5px; }
+.tab-pill.drive.active { background: var(--green-flag); color: #0d2b16; }
+
+.format-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.format-btn {
+flex: 1; padding: 7px; border-radius: 0; font-size: 13px; font-weight: 700;
+background: var(--navy-2); color: var(--text-dim); border: 1px solid var(--border);
+}
+.format-btn.active { background: var(--purple-soft); color: var(--purple); border-color: var(--purple); }
+
+.filter-section-label {
+font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .06em;
+margin: 8px 2px 4px;
+}
+.shelf-row {
+display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px;
+}
+.tag-row {
+display: flex; flex-wrap: wrap; gap: 6px; max-height: none; overflow-y: visible; padding-bottom: 4px;
+}
+.chip {
+white-space: nowrap; padding: 8px 14px; border-radius: 0; font-size: 13px; font-weight: 600;
+background: var(--pink); color: #ffffff; border: 1px solid var(--border); opacity: .55;
+flex: 0 1 auto; text-align: center;
+}
+.chip.active { background: var(--pink); color: #ffffff; border-color: var(--border); opacity: 1; box-shadow: 0 0 0 2px var(--yellow) inset; }
+
+.rating-pick-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; align-items: stretch; }
+/* #412: Linked/Unlinked's own row -- just the two of them, not stretched
+   across the same 3-column grid the old 6-chip row used. */
+.rating-pick-row-2 { grid-template-columns: repeat(2, 1fr); }
+.rating-pick-icon {
+font-size: 20px; opacity: .35; cursor: pointer; filter: grayscale(.6);
+padding: 2px; line-height: 1;
+}
+.rating-pick-icon.active { opacity: 1; filter: none; }
+.rating-pick-icon.flag-filter-icon { font-size: 27px; opacity: .5; filter: none; }
+.rating-pick-icon.flag-filter-icon.active { opacity: 1; filter: none; text-shadow: 0 0 8px currentColor; }
+.rating-pick-icon:not(.flag-filter-icon) { width: 16px; height: 20px; font-size: 0; border-radius: 0; background: var(--pink-soft); border: 1px solid var(--border); opacity: 1; filter: none; display: inline-block; }
+.rating-pick-icon:not(.flag-filter-icon).active { background: var(--purple); opacity: 1; filter: none; }
+.filter-dropdown-row { display: flex; gap: 8px; margin-bottom: 4px; }
+.filter-dropdown-row.rating-emoji-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.filter-dropdown-row.rating-emoji-row .filter-dropdown-col { width: 100%; }
+.filter-dropdown-col { flex: 1; min-width: 0; }
+.filter-dropdown-title { text-align: center; font-size: 11px; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px; }
+.filter-select {
+width: 100%; font-size: 12.5px; font-weight: 800; color: var(--text); font-family: inherit;
+text-align: center; text-transform: uppercase; letter-spacing: .02em;
+background-color: var(--pink); border: 1.5px solid var(--border); border-radius: 0; padding: 9px 8px; box-sizing: border-box;
+appearance: none; -webkit-appearance: none; cursor: pointer;
+}
+/* #416: her rule -- dropdowns are cyan/blue, buttons are pink. Linked/
+   Unlinked are plain toggle buttons (not dropdowns), so they're pink now,
+   not cyan -- this is the only remaining use of .flag-filter-btn now that
+   NSFW/Artwork/Favorite/On HD moved into the Flag dropdown. */
+.rating-pick-icon.flag-filter-btn {
+display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; font-weight: 800; font-family: inherit;
+text-transform: uppercase; letter-spacing: .02em;
+background: var(--pink); color: #ffffff; border: 1.5px solid var(--border); padding: 9px 6px; border-radius: 0;
+opacity: 1; filter: none; text-shadow: none; width: 100%; box-sizing: border-box;
+}
+.rating-pick-icon.flag-filter-btn .ffb-icon { font-size: 15px; line-height: 1; }
+.rating-pick-icon.flag-filter-btn .ffb-label { white-space: nowrap; }
+.rating-pick-icon.flag-filter-btn.active { background: var(--pink); border-color: var(--yellow); box-shadow: none; text-shadow: none; }
+.rating-pick-divider { width: 1px; align-self: stretch; background: var(--border); margin: 2px 6px; }
+.rating-filter-select {
+appearance: none; -webkit-appearance: none; background: var(--pink); color: var(--text-on-dark);
+border: 1.5px solid var(--border); border-radius: 0; font-size: 12.5px; font-weight: 800;
+text-align: center; text-transform: uppercase; letter-spacing: .02em;
+padding: 9px 8px; cursor: pointer; width: 100%; box-sizing: border-box;
+}
+
+.add-format-pick-row { display: flex; align-items: center; justify-content: center; gap: 22px; margin: 4px 0 18px; }
+.add-format-pick-icon {
+font-size: 36px; line-height: 1; cursor: pointer; padding: 10px 18px;
+border-radius: 0; opacity: .45; filter: grayscale(.5);
+transition: opacity .15s ease, filter .15s ease, transform .15s ease;
+}
+.add-format-pick-icon.glow {
+opacity: 1; filter: none; transform: scale(1.08);
+text-shadow: 0 0 10px var(--purple), 0 0 22px var(--purple);
+}
+
+.review-banner {
+margin: 10px auto 0; padding: 10px 14px; background: var(--yellow-soft); border: 1.5px solid var(--border);
+border-radius: 0; color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer;
+display: flex; align-items: center; justify-content: space-between; max-width: 876px;
+}
+.review-banner-arrow { opacity: .8; }
+
+.filters-toggle-btn {
+display: block; width: 100%; text-align: center; background: none; border: none; color: var(--text-dim);
+font-size: 11px; padding: 6px 0 2px; cursor: pointer; letter-spacing: .04em; font-weight: 600;
+}
+.filters-collapsible {
+/* #416: overflow:visible while expanded, so a dd-panel popup opened from
+   any filter row isn't clipped by this box's own (short, content-driven)
+   height -- only the .collapsed state below still clips, which is what
+   that state actually needs (hiding everything while animating shut). */
+max-height: 3000px; overflow: visible; opacity: 1;
+transition: max-height .25s ease, opacity .2s ease, margin .2s ease;
+}
+.filters-collapsible.collapsed { overflow: hidden; max-height: 0; opacity: 0; pointer-events: none; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border: 0 !important; }
+
+.tag-multiselect { margin-bottom: 4px; }
+.tag-ms-toggle {
+width: 100%; text-align: left; background: var(--pink); color: #ffffff; border: 1.5px solid var(--border);
+border-radius: 0; padding: 9px 12px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; cursor: pointer;
+display: flex; align-items: center; justify-content: space-between;
+}
+.tag-ms-toggle .chevron { opacity: .8; }
+/* #408: her standing rule -- dropdowns are cyan, buttons are pink. Added
+   as a modifier class (rather than changing .tag-ms-toggle itself,
+   which the homepage's pink "Tags" filter still uses) to the Stats
+   container's Playlist/Award/Flags rows and the Notes container's
+   lead-attribute dropdowns, matching the cyan Shelf/Story Status/
+   Format/Style selects already in this same Stats container. */
+.cyan-ms-toggle { background: var(--cyan-fill); color: var(--text-on-dark); }
+
+/* #410/#412/#415: the one shared "dropdown" component used everywhere in
+   the app now -- Stats container rows, the Notes container's lead-
+   attribute pickers, the Tags container's add-a-tag pool, and every
+   homepage filter (Shelf/Story Status/Format/Flag/Playlist/Award/Tags).
+   .dd-wrap is the positioning context; .dd-panel floats over the page as
+   an absolutely-positioned popup instead of pushing the rest of the
+   layout down -- this is what stops the leftover/fluctuating whitespace
+   and the Notes-container photo-box "zoom" glitch that came from the old
+   inline panel stretching its CSS Grid row open/closed. */
+.dd-wrap { position: relative; }
+/* Her rule -- every dropdown box shows its text/placeholder centered, not
+   left-aligned, so Shelf/Format (previously centered native <select>s) and
+   Flags/Playlist/Award (previously left-aligned custom buttons) stop
+   looking inconsistent with each other. The chevron is pulled out of the
+   centered flow and pinned to the right edge instead. */
+.dd-toggle {
+  position: relative; justify-content: center; text-align: center; padding-right: 26px;
+  /* #440: a long playlist/collection name as one of several selected .dd-chip
+     pills (see .dd-chip-wrap below) could push wider than this box and spill
+     out past the filter column's edge on mobile -- this is the clip that
+     stops that overflow from ever escaping the toggle's own bounds, same as
+     any other box on the page. */
+  overflow: hidden; width: 100%; box-sizing: border-box;
+}
+.dd-toggle .chevron {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%); opacity: .8;
+}
+.dd-toggle-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+/* Multiple selections shown as pink pill chips sitting inside the toggle's
+   own blue/cyan box (her reference images), instead of a separate row of
+   chips underneath it. */
+.dd-chip-wrap { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-width: 100%; }
+.dd-chip {
+  background: var(--pink-soft); color: var(--text); border: 1px solid var(--pink); border-radius: 0;
+  padding: 2px 7px; font-size: 10.5px; font-weight: 700;
+  /* #440: was nowrap -- a single long chip (a playlist name especially)
+     would rather blow out past the edge of its box than wrap, which is
+     exactly the overflow she reported. A chip now wraps its own text onto a
+     second line inside the pill instead of forcing the whole toggle wider
+     than its container. */
+  white-space: normal; word-break: break-word; max-width: 100%;
+}
+/* Floats over the page -- positioned relative to its own .dd-wrap, so it
+   never affects that wrap's height/layout while it's open. */
+.dd-panel {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30;
+  background: var(--card-2); border: 1.5px solid var(--border); border-radius: 0;
+  box-shadow: none; padding: 6px;
+}
+/* #441: the homepage's bottom filter row packs 3 dropdowns side by side
+   (Tags / Link status / Playlist), so each one's own .dd-wrap column is only
+   about a third of the screen wide on mobile -- and since .dd-panel's
+   left:0;right:0 above just spans its own column, the Playlist panel's
+   search box and every playlist name were crammed into that same narrow
+   width, with longer names wrapping onto 2-3 lines per row. That's what made
+   it fiddly to land a tap on the right one. This lets just that one panel
+   (it's the rightmost of the 3, so anchoring from the right keeps it from
+   running off the edge of the screen) grow wider than its own column,
+   without touching the Tags/Link status dropdowns' layout at all. */
+.dd-wrap:has(> [data-dd-toggle="home-playlist"]) .dd-panel {
+  left: auto; right: 0; width: max(100%, 220px); max-width: 92vw;
+}
+/* #412: Award/Playlist/the homepage's new Flag dropdown are blue (her
+   "they're dropdowns" rule), same cyan-fill-adjacent blue used for user-
+   made collections elsewhere, not the pink filter row above them. */
+.dd-blue .dd-toggle { background: var(--blue); color: var(--text); }
+.dd-blue .dd-chip { border-color: var(--border); }
+/* ---------- Main / grid ---------- */
+main { padding: 12px; max-width: 900px; margin: 0 auto; padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.section-title { font-size: 19px; font-weight: 700; text-align: center; color: var(--text); text-transform: uppercase; letter-spacing: .06em; margin: 18px 4px 10px; }
+.home-section-title { cursor: pointer; user-select: none; }
+.home-section-chevron { display: inline-block; color: var(--purple); font-size: 15px; margin-right: 2px; }
+.home-section-body {
+max-height: 6000px; overflow: hidden; opacity: 1;
+transition: max-height .25s ease, opacity .2s ease, margin .2s ease;
+}
+.home-section-body.collapsed { max-height: 0; opacity: 0; pointer-events: none; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-width: 0 !important; overflow: hidden !important; }
+
+.cover-grid {
+display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px;
+}
+.cover-card { cursor: pointer; }
+/* #471: Recents is now the only homepage section that pages through one
+   batch of 6 at a time with side arrows -- every other section (each
+   Shelf row, Suggested Matches, Playlists) went back to the plain capped
+   grid (.cover-grid, below) + "Show all" button. Arrows shrunk from 34px
+   to 24px per her catch -- on mobile they were eating enough width beside
+   the fixed 6-across grid to make every cover noticeably too small. */
+.home-carousel-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.home-carousel-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.home-carousel-viewport { flex: 1 1 auto; min-width: 0; }
+.home-carousel-grid {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px;
+}
+.home-carousel-viewport .cover-card { width: 100%; }
+.home-carousel-arrow {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 999px;
+  border: 1.5px solid var(--darkred); background: var(--card); color: var(--darkred);
+  font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.home-carousel-arrow:disabled { opacity: .3; cursor: default; }
+.home-carousel-counter { font-size: 11px; color: var(--text-dim); }
+.home-carousel-add { flex: 0 0 auto; width: 76px; }
+.home-carousel-add .cover-thumb { aspect-ratio: 2/3; }
+/* #471: "Show all" button under every capped homepage grid (everything
+   except Recents). */
+.home-show-all-btn { display: block; margin: 10px auto 0; }
+.cover-thumb {
+width: 100%; aspect-ratio: 2/3; border-radius: 0; background: var(--card);
+border: 1px solid var(--border); overflow: hidden; position: relative;
+display: flex; align-items: center; justify-content: center;
+}
+.cover-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-placeholder { font-size: 30px; opacity: .5; }
+.cover-fav-badge { position: absolute; top: 5px; right: 5px; font-size: 14px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.cover-flag-dot { position: absolute; bottom: 5px; left: 5px; font-size: 12px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.cover-format-badge { position: absolute; bottom: 5px; right: 5px; font-size: 13px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.cover-title { font-size: 12px; margin-top: 6px; line-height: 1.25; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover-sub { font-size: 10.5px; color: var(--text-dim); }
+
+.empty-state { text-align: center; color: var(--text-dim); padding: 50px 20px; }
+
+.header-add-btn {
+flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%;
+background: var(--pink); color: var(--text-on-dark); font-size: 19px; border: 2px solid var(--border);
+box-shadow: none; display: flex; align-items: center; justify-content: center; line-height: 1;
+}
+
+.bottom-nav {
+position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+display: flex; background: rgba(11,15,43,0.96); backdrop-filter: blur(10px);
+border-top: 1px solid var(--border);
+padding-bottom: env(safe-area-inset-bottom, 0px);
+overflow-x: auto;
+/* Mobile bug: a `position: fixed` bar combined with `backdrop-filter: blur`
+   is the classic trigger for iOS Safari/PWA "floating footer" -- the blur
+   is expensive enough that the compositor drops frames during momentum
+   scroll, so the fixed layer visibly lags/detaches from the real viewport
+   edge until scrolling settles. Forcing this element onto its own GPU
+   compositing layer (translate3d/will-change) keeps it pinned in lockstep
+   with the viewport instead of being re-flowed on the main thread each
+   scroll frame -- the standard fix for this exact symptom. */
+-webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+will-change: transform;
+}
+.bottom-nav button {
+flex: 1; min-width: 54px; background: none; border: none; color: var(--text-dim); padding: 8px 2px 7px; font-size: 9.5px;
+display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap;
+}
+.bottom-nav button .icon { font-size: 17px; }
+.bottom-nav button.active { color: var(--pink); }
+.icon-h { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-weight: 800; color: #f43f5e; line-height: 1; }
+.bottom-nav button.active .icon-h { color: #f43f5e; }
+.bottom-nav button .icon-h { font-size: 20px; }
+
+/* ---------- Reactions/meme library ---------- */
+.reaction-thumb { position: relative; aspect-ratio: 1/1; border-radius: 0; overflow: hidden; background: var(--navy-2); cursor: pointer; }
+.reaction-thumb img, .reaction-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.reaction-thumb .del {
+position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%;
+background: rgba(0,0,0,.6); color: #fff; border: none; font-size: 12px;
+}
+.toggle-switch {
+position: relative; width: 42px; height: 24px; border-radius: 12px; border: none;
+background: var(--navy-2); border: 1px solid var(--border); cursor: pointer; padding: 0; flex-shrink: 0;
+transition: background .18s ease;
+}
+.toggle-switch .toggle-knob {
+position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+background: var(--text-dim); transition: transform .18s ease, background .18s ease;
+}
+.toggle-switch.on { background: var(--pink); border-color: var(--pink); }
+.toggle-switch.on .toggle-knob { transform: translateX(18px); background: #fff; }
+
+.reaction-count {
+position: absolute; bottom: 4px; left: 4px; min-width: 18px; height: 18px; padding: 0 5px;
+border-radius: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 600;
+display: flex; align-items: center; justify-content: center;
+}
+.reaction-picker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 320px; overflow-y: auto; margin-bottom: 10px; }
+.reaction-thumb.pickable { cursor: pointer; border: 1.5px solid transparent; }
+.reaction-thumb.pickable.selected { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+
+.image-masonry { column-count: 2; column-gap: 10px; }
+@media (min-width: 480px) { .image-masonry { column-count: 3; } }
+@media (min-width: 720px) { .image-masonry { column-count: 4; } }
+.masonry-item {
+position: relative; break-inside: avoid; margin-bottom: 10px; border-radius: 0;
+overflow: hidden; background: var(--navy-2); cursor: pointer;
+}
+.masonry-item img, .masonry-item video { width: 100%; height: auto; display: block; }
+.masonry-item.selectable { cursor: pointer; }
+.masonry-item.selected { box-shadow: 0 0 0 3px var(--purple) inset; }
+.masonry-item .select-check {
+position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 0;
+background: rgba(11,15,43,0.85); display: flex; align-items: center; justify-content: center;
+font-size: 14px; line-height: 1; z-index: 2; pointer-events: none;
+}
+.masonry-item .del {
+position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 0;
+background: rgba(0,0,0,.6); color: #fff; border: none; font-size: 12px; z-index: 2;
+}
+.dup-del-hint {
+position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+width: 46px; height: 46px; border-radius: 0; background: rgba(0,0,0,.55);
+color: #fff; display: flex; align-items: center; justify-content: center;
+font-size: 22px; line-height: 1; pointer-events: none; z-index: 2;
+}
+.untagged-badge {
+position: absolute; top: 50%; left: 6px; right: 6px; transform: translateY(-50%);
+padding: 7px 6px; border-radius: 0; background: rgba(200,60,60,.88);
+color: #fff; font-size: 13px; font-weight: 800; text-transform: uppercase;
+letter-spacing: .4px; text-align: center; pointer-events: none; z-index: 2;
+}
+
+.mood-chip {
+padding: 7px 14px; border-radius: 0; font-size: 13px; font-weight: 700;
+background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); cursor: pointer;
+transition: background .12s ease;
+}
+.mood-chip.active { background: var(--pink); color: var(--text-on-dark); border-color: var(--border); box-shadow: none; }
+.mood-chip.small { padding: 5px 10px; font-size: 12px; }
+
+.group-chip-row {
+display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+/* ---------- Detail / Journal screen ---------- */
+.detail-header {
+display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; /* #311: reverted from sticky to static per user request -- the sticky scroll-hide mechanism kept getting stuck mid-transition no matter what fix was tried. Scroll to the top to see the filters/tabs again. */
+position: static; z-index: 30;
+background: var(--bg-cyan); border-bottom: 2px solid var(--border);
+overflow: hidden;
+transition: max-height .25s ease, opacity .2s ease, padding-top .25s ease, padding-bottom .25s ease, border-bottom-width .25s ease;
+}
+.detail-header-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; row-gap: 10px; justify-content: center; position: relative; }
+.detail-header-row .back-btn { position: absolute; left: 0; }
+.detail-header .detail-header-row h2 { flex: 0 1 auto; text-align: center; white-space: normal; margin: 0 8px; width: 100%; font-size: 30px; font-weight: 900; line-height: 1.1; text-transform: uppercase; color: var(--text); letter-spacing: .01em; }
+.detail-actions-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.back-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 0; padding: 7px 12px; font-size: 14px; flex-shrink: 0; }
+.detail-header h2 { font-size: 15px; margin: 0; flex: 1 1 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 70px; }
+.icon-btn { background: none; border: none; color: var(--text); width: auto; height: auto; font-size: 15px; flex-shrink: 0; padding: 0; box-shadow: none; }
+.icon-btn.save.active { color: #1a8a4a; }
+
+.icon-action {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  background: var(--pink); border: 1.5px solid var(--border); box-shadow: none;
+  padding: 6px 12px;
+}
+.icon-action:has(.fav-active), .icon-action:has(.hd-active), .icon-action:has(.hentai-active) {
+  border-color: var(--yellow); box-shadow: none;
+}
+.icon-action .icon-label { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
+
+.journal { padding: 12px; max-width: 720px; margin: 0 auto; padding-bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
+
+.panel {
+background: var(--card); border: 2px solid var(--border); border-radius: 0; padding: 14px; margin-bottom: 20px;
+box-shadow: none;
+}
+/* #454: container heading bars -- previous pink fill -> teal, per her
+   explicit instruction. Text is mustard (the confirmed teal-bg pairing).
+   Font weight dropped from 800 to the brief's "Regular" (400) for container
+   headings, font-family set to Roboto Condensed via body's base rule. */
+.panel-title {
+font-size: 14px; text-transform: uppercase; letter-spacing: .04em; font-weight: 400;
+background: var(--teal); color: var(--text-on-header);
+margin: -14px -14px 12px; padding: 12px 16px;
+border-radius: 0;
+border-bottom: 2px solid var(--border);
+}
+.panel-title-row {
+display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 4px;
+background: var(--teal); color: var(--text-on-header);
+margin: -14px -14px 12px; padding: 12px 16px;
+border-radius: 0;
+border-bottom: 2px solid var(--border);
+}
+/* #456: her feedback -- every container's outer border + header divider
+   line should match its own header background color (teal) instead of the
+   dark-red --border default. Scoped to .panel only (the global --border var
+   stays dark-red for buttons/inputs/everything else that relies on it). */
+.panel { border-color: var(--teal); }
+.panel-title, .panel-title-row { border-bottom-color: var(--teal); }
+.panel-title-row .panel-title { background: none; color: var(--text-on-header); margin: 0; padding: 0; border-radius: 0; border-bottom: none; flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+.panel-title-row .icon-btn-inline { font-size: 15px; padding: 0; color: var(--text-on-header); }
+
+.panel.panel-collapsed > *:not(.panel-title-row) { display: none !important; }
+/* #266: a collapsed panel still had .panel's own 14px bottom padding (and
+   the title row's 12px bottom margin) left over below the header, showing
+   as a visible sliver of body/border. Zero both when collapsed so it's
+   header-only, flush to the panel's outer border. Also covers the
+   Images/Reactions/H "Mood Tags" filter boxes, which collapse via
+   .filters-collapsible.collapsed on a child rather than .panel-collapsed
+   on the panel itself. */
+.panel.panel-collapsed { padding-bottom: 0; }
+.panel.panel-collapsed > .panel-title-row { margin-bottom: 0; }
+.panel:has(> .filters-collapsible.collapsed) { padding-bottom: 0; }
+.panel:has(> .filters-collapsible.collapsed) > .panel-title-row { margin-bottom: 0; }
+.panel-title-row[data-collapsible], .panel-title-row[data-images-toggle-filters], .panel-title-row[data-meme-toggle-filters], .panel-title-row[data-h-toggle-filters] { cursor: pointer; }
+/* The Images/Reactions/NSFW gallery headers each nest their "Mood Tags"
+   filter panel one level inside .app-header, while the gallery grid panel
+   right below sits OUTSIDE .app-header as a sibling in <main>. .app-header
+   adds its own 12px horizontal padding on top of <main>'s 12px, so without
+   this the Mood Tags panel rendered 24px narrower overall than the grid
+   panel directly beneath it -- the edges visibly didn't line up. Bleeding
+   this panel out by exactly .app-header's padding (same trick .panel-title
+   already uses to bleed out of .panel's own padding, above) puts its outer
+   edge back in line with every other .panel in the app. */
+.app-header > .panel { margin-left: -12px; margin-right: -12px; }
+
+.split-row { display: flex; gap: 12px; align-items: flex-start; }
+.split-row > div { flex: 1; min-width: 0; }
+.split-row > div:first-child { flex: 0 0 50%; max-width: 50%; }
+@media (max-width: 420px) {
+.split-row > div:first-child { flex-basis: 84px; }
+}
+
+.cover-slot {
+width: 100%; aspect-ratio: 2/3; border-radius: 0; background: var(--navy-2);
+border: 1px dashed var(--border); overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.cover-slot img { width: 100%; height: 100%; object-fit: cover; }
+.cover-slot.drag-over, .char-photo-slot.drag-over {
+border-color: var(--purple); border-style: solid; background: var(--purple-soft);
+box-shadow: 0 0 0 2px rgba(155,109,255,.25) inset;
+}
+.screencap-dropzone { min-height: 40px; border-radius: 0; transition: box-shadow .1s, background .1s; }
+.screencap-dropzone.drag-over {
+background: var(--purple-soft); box-shadow: 0 0 0 2px var(--purple) inset;
+border: 1px dashed var(--purple);
+}
+.gallery-dropzone { min-height: 120px; border-radius: 0; transition: box-shadow .1s, background .1s; }
+.gallery-dropzone.drag-over {
+background: var(--purple-soft); box-shadow: 0 0 0 2px var(--purple) inset;
+border: 1px dashed var(--purple);
+}
+
+.field-row { margin-bottom: 8px; }
+.field-row label { display: block; font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+.field-row .value, .field-row input, .field-row select, .field-row textarea {
+font-size: 13.5px; color: var(--text); background: var(--navy-2); border: 1px solid var(--border);
+border-radius: 0; padding: 6px 8px; width: 100%; box-sizing: border-box; font-family: inherit; resize: vertical;
+}
+.field-row .value.plain { background: none; border: none; padding: 0; }
+.value.boxed { background: var(--purple-soft); border: 1.5px solid var(--border); padding: 6px 8px; font-weight: 600; }
+.field-row .status-pill-select {
+background-color: var(--cyan-fill); color: var(--text-on-dark); font-weight: 800; border: 1.5px solid var(--border);
+background-image: linear-gradient(45deg, transparent 50%, #0b0f2b 50%), linear-gradient(135deg, #0b0f2b 50%, transparent 50%);
+background-position: right 8px center, right 4px center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+}
+
+.field-row-2col { display: flex; gap: 14px; }
+.field-row-2col > div { flex: 1; min-width: 0; }
+.field-row-2col.wide-gap { gap: 28px; }
+.details-divider { height: 3px; background: var(--pink); border-radius: 0; margin: 12px 0; }
+.details-divider-full { margin: 14px 0; }
+
+.rating-row { display: flex; align-items: stretch; justify-content: space-around; gap: 10px; }
+.rating-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; align-items: end; }
+/* Bar-graph orientation: label button at the bottom, 5 boxes stacked above it
+   filling upward (level 1 at the bottom, level 5 at the top). */
+.rating-block { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 10px; min-width: 0; }
+@media (max-width: 640px) {
+  .rating-grid { grid-template-columns: repeat(3, 1fr); row-gap: 18px; }
+}
+.rating-block .label {
+flex: 0 0 auto; min-width: 0; text-align: center;
+font-size: 13px; color: var(--text); text-transform: uppercase; letter-spacing: .04em; font-weight: 800;
+background: var(--pink); border: 1.5px solid var(--border); border-radius: 0;
+padding: 9px 10px; box-shadow: none; margin-bottom: 0;
+}
+/* #402: reoriented horizontal (row of boxes filling the line item) to match
+   the Stats container's layout, instead of the old vertical bar-graph
+   stack -- see .rating-grid/.rating-block above, now unused but left in
+   place in case anything else still references them. */
+/* #458: her mockup -- numbered circles (1-5) instead of blank filled boxes. */
+/* #460: her feedback -- the 5 circles should span the full width of the
+   line item (like Merge/Delete below them), not hug the left edge with
+   empty space after the last one. */
+.rating-icons { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; padding: 0 2px; }
+.rating-icons span {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 999px;
+  background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
+  font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+  transition: background .12s ease, color .12s ease;
+}
+.rating-icons span.filled { background: var(--darkred); color: var(--text-on-dark); }
+/* #458: her mockup -- Status/Rating labels in this panel read as plain bold
+   underlined dark-red text, not the usual filled Stats-style box
+   (.stats-row-label stays unchanged for every other use of it). */
+.field-plain-label {
+  display: inline-block; color: var(--darkred); font-weight: 800; text-transform: uppercase;
+  font-size: 12px; letter-spacing: .02em; text-decoration: underline; background: none; border: none; padding: 0;
+}
+/* #458: her mockup -- Title/Alt Title/Novel/Author/Artist read as a plain
+   underlined fill-in-the-blank line (label + line, inline, left-aligned
+   text) instead of a boxed input.
+   #460: her follow-up -- the label itself now copies the Status/Rating
+   "plain bold underlined" look instead of the small muted-gray .field-row
+   label default, and the line is now a single-row textarea (not an
+   <input>, which can never wrap) so overflow text wraps onto a second line
+   under the label's space instead of scrolling off past the edge. */
+.field-line-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.field-line-row label {
+  flex: 0 0 auto; white-space: nowrap; margin-bottom: 0;
+  color: var(--darkred); font-weight: 800; text-decoration: underline; text-transform: uppercase;
+  font-size: 12px; letter-spacing: .02em;
+}
+.field-line-row .field-line-input {
+  flex: 1 1 auto; min-width: 0; background: none; border: none; border-bottom: 1.5px solid var(--border);
+  border-radius: 0; padding: 2px 4px; text-align: left; font-size: 13.5px; color: var(--text); font-family: inherit;
+  resize: none; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.35;
+  display: block; height: auto; min-height: 22px;
+}
+.field-line-row .field-line-input:focus { outline: none; border-bottom-color: var(--teal); }
+/* #458: her mockup -- Merge duplicate/Delete this entry as big rounded
+   dark-red pill buttons instead of the small flat .ref-btn style. */
+.detail-action-pill {
+  display: block; width: 100%; background: var(--darkred); color: var(--text-on-dark); border: none;
+  border-radius: 999px; padding: 13px 18px; font-size: 13px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .03em; cursor: pointer; text-align: center; font-family: inherit;
+}
+.detail-action-pill:hover { opacity: .9; }
+
+.char-cols { display: flex; gap: 12px; }
+.char-col { flex: 1; text-align: center; }
+.char-col-head { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.char-col-head h4 { font-size: 15px; font-weight: 700; margin: 0; color: var(--text); }
+.char-photo-slot {
+width: 78%; margin: 0 auto 8px; aspect-ratio: 1/1; border-radius: 0; background: var(--navy-2);
+border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden;
+font-size: 22px; color: var(--text-dim);
+}
+.char-photo-slot img { width: 100%; height: 100%; object-fit: cover; }
+.flag-picker { display: flex; justify-content: space-between; gap: 6px; width: 78%; margin: 0 auto 10px; }
+.flag-picker .lead-flag-btn { flex: 1; }
+.lead-flag-btn {
+display: inline-flex; align-items: center; justify-content: center;
+font-size: 12px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; font-family: inherit;
+background: var(--pink-soft); color: var(--text); border: 1px solid var(--border);
+padding: 8px 4px; cursor: pointer; border-radius: 0; opacity: .6;
+}
+.lead-flag-btn.active { opacity: 1; background: var(--pink); }
+/* #454: consolidated per-lead attribute list -- Flag/Position/2nd Gender/
+   Physique/Temperament/Archetype/Energy/Custom all flattened into one
+   always-visible pill list (replaces the old per-row dropdowns entirely).
+   Filled = active, outline = inactive, same "pill row" language as Stats. */
+/* #459: her mockup -- the search/add-a-tag toggle fills the line, with the
+   3 flag buttons (only remaining sibling now that every other attribute
+   lives behind that toggle) pinned flush to the container's right inner
+   margin instead of floating with leftover space after them. */
+.lead-attr-pills { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+/* #459: her explicit "flag buttons in teal aesthetic too" -- overrides the
+   #455 dark-red default specifically for flag pills (every other
+   active/selected state in this container stays dark-red). */
+.lead-attr-pill {
+display: inline-flex; align-items: center; font-family: inherit;
+font-size: 11.5px; font-weight: 600; letter-spacing: .02em;
+background: var(--card); color: var(--teal); border: 1.5px solid var(--teal);
+border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap; flex: 0 0 auto;
+}
+.lead-attr-pill.active { background: var(--teal); color: var(--text-on-header); font-weight: 700; }
+/* #455: the custom-word "add" control is now a chip (matching the Tags
+   container's own add-a-tag button) instead of an always-visible text line.
+   #459: it now also flexes to fill the row (her "make search bar longer"
+   feedback), with its dropdown panel spanning that full flexed width
+   instead of a fixed narrow box (her "entire width minus the margin"
+   feedback on the personality pool specifically). */
+.lead-attr-add-wrap { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; }
+.lead-attr-add-chip { border-style: dashed; background: none; }
+.lead-attr-add-wrap .dd-panel { left: 0; right: 0; width: auto; max-width: none; }
+/* #459: "Green Flag"/"Red Flag"/"Black Flag" (vs. just "Green") plus a
+   flexed search bar is tight on very narrow phones -- let it wrap there
+   instead of overflowing, while keeping her one-line "fill the row" look
+   on anything wider. */
+@media (max-width: 480px) {
+  .lead-attr-pills { flex-wrap: wrap; }
+  .lead-attr-add-wrap { flex: 1 1 100%; }
+  .lead-attr-pill { font-size: 10.5px; padding: 5px 9px; }
+}
+.notes-lead-cols { display: flex; gap: 20px; margin-bottom: 4px; }
+.notes-lead-col { flex: 1; text-align: center; min-width: 0; }
+/* #432: vertical-column revert -- the Flag/Position/2nd Gender/Physique/
+   Personality dropdown rows (added in #405) stack under the photo instead
+   of beside it, reusing .flag-picker-h purely for its row layout. */
+.notes-lead-buttons-v { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; text-align: left; }
+/* #435: Main Lead/Main Character homepage filter boxes, side by side per
+   her mockup -- tighter than a standard .panel (less padding/margin, no
+   outer shadow offset doubled up between the two) since this is a compact
+   filter control, not a content container. Not collapsible on purpose. */
+.lead-filter-cols { display: flex; gap: 8px; margin-top: 8px; }
+.lead-filter-panel { flex: 1; min-width: 0; padding: 10px; margin-bottom: 0; }
+.lead-filter-title-row { margin: -10px -10px 8px; padding: 9px 12px; cursor: default; }
+.lead-filter-grid .filter-dropdown-row { margin-bottom: 6px; }
+.lead-filter-grid .filter-dropdown-row:last-child { margin-bottom: 0; }
+.lead-filter-grid .dd-toggle { font-size: 11.5px; padding: 8px 6px; }
+/* #454: MC/ML headers -- no more block header, plain dark-red text per her
+   instruction. */
+.notes-lead-head {
+display: block; background: none; color: var(--darkred); border: none;
+font-size: 14px; font-weight: 700; letter-spacing: .03em; padding: 0; margin-bottom: 10px;
+text-transform: uppercase;
+}
+.char-photo-slot.polaroid-frame {
+background: #ffffff; border: 2px solid var(--yellow); border-radius: 0;
+padding: 8px 8px 26px; box-sizing: content-box;
+box-shadow: none;
+}
+/* #398: name + age now share one line -- same combined width/position the
+   name field used to have on its own (78%, centered), split between a
+   flexible name input and a fixed-width age input beside it. */
+/* #454: Name/Age -- plain underlined "lines" instead of filled boxes, same
+   behavior. */
+.lead-name-row { width: 78%; margin: 0 auto 10px; display: flex; gap: 10px; }
+.lead-name-input {
+flex: 1; min-width: 0; margin: 0; display: block; box-sizing: border-box;
+background: none; color: var(--text); border: none; border-bottom: 1.5px solid var(--border);
+padding: 4px 2px; font-size: 12.5px; font-weight: 300; font-style: italic;
+text-align: center; font-family: inherit; border-radius: 0;
+}
+.lead-name-input::placeholder { color: var(--text-dim); font-style: italic; }
+.lead-age-input {
+flex: 0 0 40px; width: 40px; margin: 0; display: block; box-sizing: border-box;
+background: none; color: var(--text); border: none; border-bottom: 1.5px solid var(--border);
+padding: 4px 2px; font-size: 12.5px; font-weight: 300; font-style: italic;
+text-align: center; font-family: inherit; border-radius: 0;
+}
+.lead-age-input::placeholder { color: var(--text-dim); font-style: italic; }
+.review-card-row { display: flex; gap: 10px; }
+.review-card-info { flex: 1; min-width: 0; font-size: 12.5px; }
+.review-card-info strong { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.dup-group { display: flex; flex-direction: column; gap: 10px; }
+.dup-item { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 0; margin-bottom: 8px; }
+.dup-item .review-card-info { flex: 1; }
+
+.dup-diff-table { margin-bottom: 12px; border: 1px solid var(--border); border-radius: 0; overflow: hidden; }
+.dup-diff-row { padding: 6px 8px; font-size: 11.5px; align-items: start; }
+.dup-diff-row:not(:last-child) { border-bottom: 1px solid var(--border); }
+.dup-diff-row.dup-diff-head { background: var(--navy-2); font-weight: 700; color: var(--yellow); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.dup-diff-label { color: var(--text-dim); font-weight: 600; }
+
+.flag-dot { width: 44px; height: 44px; border-radius: 0; border: 1.5px solid var(--border); background: var(--card); cursor: pointer; display:flex; align-items:center; justify-content:center; }
+.flag-dot .flag-glyph { font-size: 30px; line-height: 1; opacity: .5; filter: brightness(1.35) saturate(1.4); }
+.flag-dot.selected { border-color: var(--text); box-shadow: 0 0 0 2px rgba(255,255,255,.15); }
+.flag-dot.selected .flag-glyph { opacity: 1; filter: brightness(1.6) saturate(1.6); text-shadow: 0 0 6px currentColor; }
+.char-col textarea { width: 100%; min-height: 96px; font-size: 12.5px; }
+
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+/* #454: applied tags are now solid teal pills (her "pill-shaped teal tags"
+   instruction), text mustard per the confirmed teal-bg pairing. */
+.tag-chip {
+background: var(--teal); color: var(--text-on-header); border: 1.5px solid var(--teal); border-radius: 999px;
+padding: 6px 12px; font-size: 12px; display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600;
+}
+/* #361: redesigned Tags container -- 4 fixed sections (Couple/Themes/Smut/
+   General), each a pink 3D-block header button on the left plus a
+   borderless bunch of that section's tags in a light-blue space on the
+   right, with a "+ NEW TAG" chip trailing the bunch. */
+.tag-sections { display: flex; flex-direction: column; gap: 10px; }
+.tag-section-row { display: flex; align-items: stretch; gap: 10px; }
+.tag-section-header {
+flex: 0 0 100px; display: flex; align-items: center; justify-content: center; text-align: center;
+background: var(--pink); color: var(--text-on-dark); border: 2px solid var(--border); border-radius: 0;
+box-shadow: none; font-weight: 800; text-transform: uppercase; font-size: 12px;
+padding: 8px 4px; letter-spacing: .02em;
+}
+/* #407: the section header doubles as the "add a tag" dropdown toggle --
+   same pink block look as before, just a real <button> now (font/family
+   reset since it's no longer a div) with a chevron so it reads as a
+   dropdown like the rest of the detail page's pickers. */
+.tag-section-header-toggle { cursor: pointer; font-family: inherit; }
+/* #449: the one shared "+ Add Tag" row (replacing the old per-section add
+   toggles) has no tags div sitting next to it, so it reads oddly as a
+   fixed 100px box floating alone -- stretch it to fill the row instead,
+   closer to how she described it ("search bar and then the dropdown"). */
+.tag-section-header-full { flex: 1; }
+/* #451: the shared tag-add toggle restyled to actually look like a search
+   bar (white/bordered, left-aligned, dimmed placeholder text) instead of a
+   solid pink "+ Add Tag" block -- same look as .tag-picker-input, the real
+   search box that replaces this once it's open, so the two read as the
+   same element rather than a button that reveals an unrelated-looking
+   input underneath it. */
+.tag-add-search-toggle {
+  width: 100%; text-align: left; background: var(--card); border: 1.5px solid var(--border); border-radius: 0;
+  box-shadow: none; padding: 9px 12px; font-size: 13px; font-weight: 600;
+  color: var(--text-dim); cursor: pointer; font-family: inherit;
+}
+.tag-add-search-toggle.active { color: var(--text); }
+/* #454: condensed from a wrapped flow row into a vertical list -- one tag
+   per line, with enough spacing between them to tap precisely, per her
+   aesthetic-overhaul instructions. */
+.tag-section-tags {
+flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+background: var(--card-2); border-radius: 0; padding: 10px; min-height: 20px;
+}
+.tag-section-tags .tag-chip { border: none; width: 100%; box-sizing: border-box; justify-content: center; padding: 9px 12px; }
+.tag-section-tags .tag-chip.custom { border: none; }
+/* #456: her follow-up feedback -- once the add-tag dropdown is closed,
+   applied tags settle into plain dot-separated hyperlink text (teal,
+   underlined) instead of pill chips, reusing the color-palette teal used
+   for links/headers elsewhere. The dropdown pool itself still shows active
+   vs inactive as pills (#detail-tag-pool .tag-pool-chip.active above). */
+.tag-hyperlink-row { font-size: 13px; line-height: 1.6; color: var(--text-dim); padding: 2px 2px 0; }
+.tag-hyperlink { color: var(--teal); text-decoration: underline; cursor: pointer; font-weight: 600; }
+.tag-hyperlink:hover { opacity: .75; }
+/* #411: her rule -- all tag chip text is the same (black), whether it's a
+   built-in tag or one she typed herself; a custom tag still gets a subtle
+   pink-tinted border/background so it's distinguishable, just not a
+   different text color anymore. */
+.tag-chip.custom { background: var(--purple-soft); color: var(--teal); border-color: var(--teal); }
+.tag-chip.tag-removed { opacity: .35; text-decoration: line-through; }
+.tag-chip.readonly { cursor: pointer; }
+.tag-chip.readonly:hover { background: var(--teal); color: var(--text-on-header); }
+.tag-chip.readonly.custom:hover { background: var(--teal); color: var(--text-on-header); border-color: var(--teal); }
+.add-tag-chip { background: var(--yellow-soft); color: var(--text); border: 2px dashed var(--border); border-radius: 0; padding: 4px 10px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; white-space: nowrap; }
+.add-tag-chip:hover { background: var(--yellow); }
+
+/* #373: Stats container rows -- pink label + content, matching Tags container aesthetic */
+.stats-rows { display: flex; flex-direction: column; gap: 10px; }
+.stats-row { display: flex; align-items: stretch; gap: 10px; }
+.stats-row-label {
+  flex: 0 0 100px; display: flex; align-items: center; justify-content: center; text-align: center;
+  background: var(--pink); color: var(--text-on-dark); border: 2px solid var(--border); border-radius: 0;
+  box-shadow: none; font-weight: 800; text-transform: uppercase; font-size: 12px;
+  padding: 8px 4px; letter-spacing: .02em;
+}
+/* #417: her "STORY STATUS" label was the only two-word pink block in this
+   list, so it wrapped to 2 lines and stretched that whole row taller than
+   every one-word row (Shelf/Format/Style/Flags/Playlist/Awards) next to
+   it. Tighter letter-spacing + a touch smaller font keeps it on one line,
+   same row height as the rest. */
+.stats-row-label-compact { font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+/* #455: her feedback on the live Stats container -- the Shelf/Format/
+   Playlist pill-row boxes read as a visibly different shade from the panel
+   around them. Matching the panel's own background removes that banding. */
+.stats-row-content {
+  flex: 1; display: flex; align-items: center; background: var(--card); border-radius: 0; padding: 8px; min-height: 20px;
+}
+/* #415: Shelf/Story Status/Format are the shared dd-wrap dropdown now
+   (not native <select>s), so their wrap needs to fill this row the same
+   way the old select used to. */
+.stats-row-content .dd-wrap { flex: 1; min-width: 0; }
+/* #417: her rule -- a blank dropdown box (Flags/Playlist/Awards with
+   nothing picked yet) should be exactly the same size as one with a value
+   in it, never shorter/taller just because it has no text to size itself
+   by. Pins every toggle in this container to the same minimum height. */
+.stats-row-content .dd-toggle { min-height: 38px; box-sizing: border-box; }
+/* #454: always-visible pill rows (Shelf/Format/Playlist/Status) -- replaces
+   the click-to-open dropdown look. Filled = active, outline = inactive. */
+.stats-pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+/* #460: her feedback -- the Rating container's Status row should span the
+   full line item (matching Merge/Delete below it) instead of its natural
+   auto-width. Opt-in modifier so every other .stats-pill-row (Shelf/Format/
+   etc.) keeps its normal auto-width look. */
+.stats-pill-row-full .stats-pill { flex: 1; text-align: center; justify-content: center; }
+.stats-pill {
+  display: inline-flex; align-items: center; font-family: inherit;
+  font-size: 11.5px; font-weight: 600; letter-spacing: .02em; white-space: nowrap;
+  background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer;
+}
+.stats-pill.active { background: var(--darkred); color: var(--text-on-dark); font-weight: 700; }
+.stats-pill-add { border-style: dashed; }
+.add-tag-input { background: var(--card); color: var(--text); border: 1.5px solid var(--border); border-radius: 0; padding: 4px 10px; font-size: 12px; font-weight: 600; font-family: inherit; outline: none; min-width: 140px; }
+.tag-chip button { background: none; border: none; color: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+.add-tag-row { display: flex; gap: 6px; }
+.add-tag-row input { flex: 1; }
+.add-tag-row button { padding: 6px 12px; border-radius: 0; border: none; background: var(--purple); color: #ffffff; font-weight: 700; }
+
+.tag-picker-box {
+background: var(--pink); border: 1.5px solid var(--border); border-radius: 0;
+padding: 8px 10px; margin-bottom: 8px;
+}
+.tag-picker-selected { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-picker-selected:empty { display: none; }
+.tag-picker-input {
+width: 100%; background: #ffffff; border: 1px solid var(--border); border-radius: 0;
+padding: 6px 10px; font-size: 13px; color: var(--text); box-sizing: border-box;
+}
+.tag-picker-selected:not(:empty) + .tag-picker-input { margin-top: 6px; }
+/* #408: restyled from a wrapped grid of colorful pill buttons into a
+   plain vertical list of rows -- her standing complaint was "I don't
+   want to see a dropdown with buttons within like the tags, I want to
+   see it like a regular drop down." This is shared by every pool of
+   pickable options in the app (the home page's Tags filter, the Tags
+   container's add-a-tag pool, the Stats container's Playlist/Award/
+   Flags pools, and the Notes container's lead-attribute pools), so
+   restyling these two classes brings all of them in line at once. */
+.tag-pool {
+display: flex; flex-direction: column; gap: 0; background: #ffffff; border: 1.5px solid var(--border);
+border-radius: 0; padding: 0; max-height: 240px; overflow-y: auto;
+}
+.tag-pool-chip {
+display: block; width: 100%; box-sizing: border-box; text-align: left;
+background: transparent; color: var(--text); border: none; border-bottom: 1px solid var(--border);
+/* #452: a little taller than before -- bigger tap target, less chance of a
+   tap landing half on one row and half on the next. */
+border-radius: 0; padding: 12px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 1;
+}
+.tag-pool-chip:last-child { border-bottom: none; }
+.tag-pool-chip:hover { background: var(--card-2); }
+.tag-pool-chip.active { background: var(--teal); color: var(--text-on-header); font-weight: 800; box-shadow: none; }
+/* #452: plain-text category divider inside the shared "add a tag" pool --
+   just a label row, not a button or its own dropdown, so each
+   Manage-Sections category reads as a grouped <select> would. */
+.tag-pool-section:first-child .tag-pool-section-divider { border-top: none; margin-top: 0; }
+.tag-pool-section-divider {
+display: block; padding: 8px 12px 4px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em;
+text-transform: uppercase; color: var(--text-dim); background: var(--card-2);
+border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+/* #453: the Tags container's own "add a tag" pool goes back to wrapped
+   boxes (multiple per row) instead of one-per-row, per her request --
+   shorter scroll to get through the whole list. Scoped to this one pool by
+   id (not the shared .tag-pool/.tag-pool-chip classes every other dropdown
+   in the app still uses as a plain row list) so Position/Dynamic/Flag/
+   Playlist pickers etc. are untouched. Boxes are sized roomy on purpose --
+   the whole reason the add-tag pool went to rows in the first place (#408)
+   was that small pill buttons were error-prone to tap, so going back to
+   boxes only works if each one stays a comfortably large target. */
+#detail-tag-pool.tag-pool, .tag-pool-pills.tag-pool { padding: 2px; }
+#detail-tag-pool .tag-pool-section, .tag-pool-pills .tag-pool-section {
+display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 6px;
+}
+#detail-tag-pool .tag-pool-section-divider, .tag-pool-pills .tag-pool-section-divider { flex: 0 0 100%; padding: 6px 6px 0; margin: -8px -6px 0; }
+/* #456: .tag-pool-pills reuses this same inline-pill look for the
+   Personality container's "+ Add word" pool, so both dropdowns show the
+   same active(teal/filled)-vs-inactive(white/outline) pill convention. */
+#detail-tag-pool .tag-pool-chip, .tag-pool-pills .tag-pool-chip {
+display: inline-flex; align-items: center; width: auto; flex: 0 0 auto; box-sizing: border-box;
+border: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 999px;
+padding: 11px 16px; background: #ffffff; font-size: 12.5px;
+}
+#detail-tag-pool .tag-pool-chip:hover, .tag-pool-pills .tag-pool-chip:hover { background: var(--card-2); }
+#detail-tag-pool .tag-pool-chip.active, .tag-pool-pills .tag-pool-chip.active { background: var(--teal); border-color: var(--teal); color: var(--text-on-header); font-weight: 800; }
+
+textarea {
+width: 100%; background: var(--navy-2); color: var(--text); border: 1px solid var(--border);
+border-radius: 0; padding: 8px; font-size: 13.5px; resize: vertical; min-height: 70px;
+}
+
+/* #472: the Tags search bar + applied-tags display, relocated here from
+   its old standalone panel -- sits between the Main Character/Main Lead
+   blocks and the notes toolbar, full width of the Notes container (the
+   .tag-sections/.tag-add-search-toggle markup inside is unchanged, already
+   100% width, so it fills this space the same way it filled its old panel).
+   Own title style rather than reusing .panel-title, since this one's
+   centered/underlined (matching the Stats container's section headers)
+   and always visible -- no collapse toggle like the old panel had. */
+.notes-tags-section { margin-bottom: 18px; }
+.notes-tags-title {
+  font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px;
+  color: var(--darkred); text-decoration: underline; text-align: center; margin-bottom: 10px;
+}
+/* Her clarified answer: this section reads centered, not left-aligned, like
+   the Stats container's pill rows -- scoped to .notes-tags-section only so
+   the same .tag-hyperlink-row/.tag-add-search-toggle classes used elsewhere
+   (e.g. the duplicate-entry comparison view) are untouched. */
+.notes-tags-section .tag-add-search-toggle { text-align: center; }
+.notes-tags-section .tag-hyperlink-row { text-align: center; }
+.notes-toolbar { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.notes-fmt-btn {
+background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); border-radius: 0;
+padding: 5px 12px; font-size: 13px; font-weight: 700; cursor: pointer; min-width: 34px; text-align: center;
+}
+.notes-fmt-btn.active { background: var(--purple); color: #fff; }
+.notes-editor {
+width: 100%; background: var(--navy-2); color: var(--text); border: 1px solid var(--border);
+border-radius: 0; padding: 8px; font-size: 13.5px; min-height: 70px; box-sizing: border-box;
+white-space: pre-wrap; overflow-wrap: break-word;
+/* #414: her rule -- typed text stays normal weight unless she bolds it
+   herself with the toolbar; some browsers' contenteditable defaults an
+   empty field to a "bold" formatting state (so the very first thing you
+   type comes out bold with no button pressed), so this is reinforced
+   with an explicit focus-time check in app.js too, not just this default. */
+font-weight: 400;
+}
+.notes-editor:empty::before { content: attr(data-placeholder); color: var(--text-dim); font-weight: 400; }
+.notes-editor ul { margin: 4px 0 4px 20px; padding: 0; }
+.notes-editor:focus { outline: 2px solid var(--purple); outline-offset: -1px; }
+
+.summary-text { font-size: 13px; color: var(--text-dim); line-height: 1.5; }
+.summary-source { font-size: 11px; margin-top: 6px; }
+.ref-btn {
+background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); border-radius: 0;
+padding: 7px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.ref-btn.active { background: var(--pink); color: var(--text-on-dark); box-shadow: none; }
+
+.screencap-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.screencap-thumb { position: relative; aspect-ratio: 1/1; border-radius: 0; overflow: hidden; background: var(--navy-2); border: 1px solid var(--border); }
+.screencap-thumb img { width: 100%; height: 100%; object-fit: cover; cursor: pointer; }
+.screencap-thumb .del { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: #fff; border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 11px; }
+.upload-btn {
+display: inline-block; background: var(--card-2); color: var(--text); border: 1px dashed var(--border);
+border-radius: 0; padding: 8px 12px; font-size: 12.5px; text-align: center; cursor: pointer;
+}
+.upload-btn input { display: none; }
+.upload-btn.small { padding: 6px 8px; font-size: 11px; flex: 1; white-space: nowrap; }
+
+.cover-actions-row { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.cover-actions-row .upload-btn.small { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+.shelf-select {
+width: 100%; box-sizing: border-box; appearance: none; -webkit-appearance: none;
+border-radius: 0; padding: 6px 20px 6px 8px; font-size: 10.5px; font-weight: 700; line-height: 1.3;
+cursor: pointer; text-align: center; text-align-last: center;
+}
+
+.icon-btn-inline {
+background: none; border: none; color: var(--text-dim); font-size: 13px; cursor: pointer; padding: 0 0 0 4px; vertical-align: middle;
+}
+
+.reading-link-row { display: flex; gap: 14px; align-items: flex-start; }
+.reading-link-row-full { align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+/* #375: fixed prev/next arrows for stepping through a filtered/search list
+   from the detail page, pinned to the viewport edges regardless of scroll. */
+.detail-nav-arrow {
+position: fixed; top: 50%; transform: translateY(-50%); z-index: 20;
+width: 34px; height: 56px; display: flex; align-items: center; justify-content: center;
+background: var(--pink); color: var(--text-on-dark); border: 2px solid var(--border); border-radius: 0;
+box-shadow: none; font-size: 26px; font-weight: 800; cursor: pointer; opacity: .9;
+}
+.detail-nav-arrow:hover { opacity: 1; }
+.detail-nav-prev { left: 0; }
+.detail-nav-next { right: 0; }
+@media (max-width: 480px) {
+  .detail-nav-arrow { width: 26px; height: 46px; font-size: 20px; }
+}
+.reading-link-top-row { display: flex; align-items: center; gap: 20px; margin-bottom: 12px; flex-wrap: wrap; }
+.reading-link-shelf-col { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; }
+.reading-link-shelf-col label { font-size: 11px; font-weight: 800; color: var(--text); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.reading-link-shelf-col select {
+flex: 1; background-color: var(--cyan-fill); color: var(--text-on-dark); font-weight: 800; border: 1.5px solid var(--border);
+background-image: linear-gradient(45deg, transparent 50%, #0b0f2b 50%), linear-gradient(135deg, #0b0f2b 50%, transparent 50%);
+background-position: right 8px center, right 4px center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+}
+.reading-link-value {
+display: block; color: var(--pink); text-decoration: underline; font-size: 13.5px;
+overflow-wrap: anywhere; word-break: break-word;
+}
+.reading-chapter-col { display: flex; align-items: center; gap: 8px; }
+.reading-chapter-col label {
+display: inline; font-size: 11px; font-weight: 800; color: var(--text); text-transform: uppercase;
+letter-spacing: .04em; margin-bottom: 0; white-space: nowrap;
+}
+.chapter-pill-input {
+width: 90px; box-sizing: border-box; background: var(--navy-2); color: var(--text); border: 1px solid var(--border);
+border-radius: 0; padding: 6px 10px; font-size: 13px; font-weight: 600; text-align: center; font-family: inherit;
+}
+.chapter-pill-input::placeholder { color: rgba(255,255,255,.75); }
+.status-pill-label {
+display: block; font-size: 10.5px; color: var(--text-dim); text-transform: uppercase;
+letter-spacing: .04em; margin-bottom: 2px; text-align: center;
+}
+.status-pill-select { color: #fff; font-weight: 400; }
+.reading-link-row .reading-link-clear { align-self: center; margin-top: 16px; }
+
+.pdf-row { display: flex; gap: 8px; align-items: center; }
+.pdf-row input {
+width: 100%; font-size: 13.5px; color: var(--text); background: var(--navy-2); border: 1px solid var(--border);
+border-radius: 0; padding: 8px 10px; box-sizing: border-box;
+}
+.pdf-row a.open-link, .panel > a.open-link {
+background: var(--pink); color: #ffffff; font-weight: 700; border-radius: 0; padding: 8px 12px; font-size: 12.5px; text-decoration: none; white-space: nowrap;
+}
+
+.status-toggle-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.status-toggle {
+flex: 1; min-width: 80px; padding: 7px; text-align: center; border-radius: 0;
+background: var(--navy-2); border: 1px solid var(--border); color: var(--text-dim); font-size: 12px; font-weight: 700;
+}
+.status-toggle.active { background: var(--purple); color: #ffffff; border-color: var(--purple); }
+/* ---------- Reaction crop tool ---------- */
+.crop-stage {
+position: relative; width: 100%; max-height: 60vh; overflow: hidden; border-radius: 0;
+background: #000; display: flex; align-items: center; justify-content: center; touch-action: none;
+}
+.crop-stage img { max-width: 100%; max-height: 60vh; display: block; user-select: none; -webkit-user-drag: none; }
+.crop-box {
+position: absolute; border: 1.5px solid var(--purple); background: rgba(155,109,255,.15);
+box-sizing: border-box; cursor: move; touch-action: none;
+}
+.crop-handle {
+position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; background: var(--purple);
+border-radius: 50%; cursor: nwse-resize; touch-action: none; border: 1.5px solid #ffffff;
+}
+
+/* ---------- Modals ---------- */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+.overlay.open { display: flex; }
+.modal-sheet {
+background: var(--card); width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto;
+border-radius: 0; padding: 18px; border-top: 1px solid var(--border);
+}
+.overlay.overlay-centered { align-items: center; padding: 16px; }
+.overlay.overlay-centered .modal-sheet { border-radius: 0; border-top: 1px solid var(--border); }
+.modal-sheet h3 { margin-top: 0; font-size: 16px; }
+.lightbox-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lightbox-img { max-width: 100%; max-height: 76vh; border-radius: 0; object-fit: contain; }
+.lightbox-close {
+background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 999px;
+padding: 9px 18px; font-size: 13.5px; font-weight: 700;
+}
+.modal-close-corner-wrap { position: relative; }
+.modal-close-x {
+position: absolute; top: -4px; right: -4px; width: 32px; height: 32px; border-radius: 999px;
+background: rgba(11,15,43,0.85); color: #fff; border: 1px solid var(--border);
+font-size: 15px; line-height: 1; z-index: 2;
+}
+.modal-media-nav { position: relative; }
+.modal-nav-arrow {
+position: absolute; top: 50%; transform: translateY(-50%); z-index: 3;
+width: 36px; height: 36px; border-radius: 999px; border: none;
+background: rgba(11,15,43,0.55); color: #fff; font-size: 22px; line-height: 1;
+display: flex; align-items: center; justify-content: center;
+}
+.modal-nav-prev { left: 8px; }
+.modal-nav-next { right: 8px; }
+.modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+.btn-primary { flex: 1; background: linear-gradient(135deg, var(--purple), var(--pink)); color: #ffffff; border: none; border-radius: 0; padding: 11px; font-weight: 700; font-size: 14px; }
+.btn-ghost { flex: 1; background: transparent; border: 1px solid var(--border); color: var(--text-dim); border-radius: 0; padding: 11px; font-size: 14px; }
+
+.match-preview { display: flex; gap: 12px; background: var(--card-2); border: 1px solid var(--border); border-radius: 0; padding: 10px; margin-bottom: 10px; }
+.match-preview img { width: 70px; height: 100px; object-fit: cover; border-radius: 0; background: var(--navy-2); }
+.match-preview .info { flex: 1; font-size: 12.5px; color: var(--text-dim); }
+.match-preview .info strong { color: var(--text); display: block; margin-bottom: 3px; font-size: 13.5px; }
+.match-preview.compact { padding: 8px; gap: 8px; margin-bottom: 6px; }
+.match-preview.compact img { width: 44px; height: 62px; }
+.match-preview.compact .info { font-size: 11px; }
+.match-preview.compact .info strong { font-size: 12px; }
+.match-suggest-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.match-suggest-box .modal-actions { gap: 6px; margin-top: 0; }
+.match-suggest-box .modal-actions button { padding: 8px 4px; font-size: 11.5px; border-radius: 0; }
+.match-suggest-box .ref-btn { display: block; width: 100%; box-sizing: border-box; padding: 8px; font-size: 11.5px; }
+
+.toast {
+position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--yellow); color: var(--text);
+padding: 0; border: 2px solid var(--border); border-radius: 0; font-size: 14px; font-weight: 700; z-index: 60; display: none;
+max-width: 85vw; text-align: center; box-shadow: none;
+flex-direction: column; gap: 0;
+}
+.toast::before {
+content: "NOTICE"; display: block; background: var(--cyan); color: var(--text-on-dark); font-size: 12px; font-weight: 800;
+letter-spacing: .04em; text-transform: uppercase; padding: 10px 16px; border-bottom: 2px solid var(--border); text-align: left;
+}
+.toast-body { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+.toast #toast-msg { flex: 1; text-align: left; }
+.toast-ok-btn {
+flex-shrink: 0; background: var(--cyan); color: var(--text-on-dark); border: 1.5px solid var(--border); border-radius: 0;
+padding: 7px 16px; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.toast #toast-msg { flex: 1; text-align: left; }
+.toast-ok-btn {
+flex-shrink: 0; background: #ffffff; color: var(--purple); border: none; border-radius: 0;
+padding: 7px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.confirm-modal::before { content: 'CONFIRM'; }
+.confirm-modal .toast-body { flex-direction: column; align-items: stretch; gap: 14px; }
+.confirm-btn-row { display: flex; gap: 10px; justify-content: flex-end; }
+.confirm-cancel-btn {
+flex-shrink: 0; background: transparent; color: var(--text-dim); border: 1.5px solid var(--border); border-radius: 0;
+padding: 7px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+#user-notes { font-weight: 700; }
+
+/* ---------- Database / reference mode ---------- */
+.db-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 0; }
+table.db-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.db-table th { position: sticky; top: 0; background: var(--card-2); color: var(--text); text-align: left; padding: 8px; white-space: nowrap; }
+table.db-table td { padding: 7px 8px; border-top: 1px solid var(--border); color: var(--text-dim); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.db-table tr:hover td { background: var(--card-2); }
+
+.export-row { display: flex; gap: 8px; margin-bottom: 10px; }
+
+/* ---------- Tag manager ---------- */
+.tagmgr-row {
+display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--card);
+border: 1px solid var(--border); border-radius: 0; margin-bottom: 8px;
+}
+.tagmgr-click-area { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+.tagmgr-name { flex: 1; font-size: 13.5px; color: var(--text); min-width: 0; }
+.tagmgr-section-tag { font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: lowercase; }
+/* #367: Manage Sections tab -- reuses .tag-section-row/.tag-section-header/
+   .tag-section-tags from #361, plus drag state for the chips/drop zones. */
+.tag-manage-buckets { display: flex; flex-direction: column; gap: 10px; }
+.manage-drag-chip { cursor: grab; }
+.manage-drag-chip.dragging { opacity: 0.4; }
+.tag-manage-drop-zone.drag-over { outline: 3px dashed var(--pink); outline-offset: -3px; }
+/* #392: up/down reorder arrows on each Manage Sections header -- same
+   header box as .tag-section-header, stacked into a column instead of
+   centered text so the arrows sit above/below the section name. */
+.tag-section-header-manage { flex-direction: column; gap: 2px; padding: 6px 4px; }
+.tag-section-name { line-height: 1.2; }
+.tag-section-move-btn {
+  background: none; border: none; color: var(--text); font-size: 11px; line-height: 1; cursor: pointer;
+  padding: 2px 6px; opacity: .75;
+}
+.tag-section-move-btn:hover:not(:disabled) { opacity: 1; }
+.tag-section-move-btn:disabled { opacity: .25; cursor: default; }
+/* #455: her mockup for the Manage Tags "Manage Sections" view -- centered
+   underlined section title, tags as wrapped dark-red pill chips below it
+   (same look as the Tags container on a read, per her request). Scoped to
+   .tag-manage-section only -- this pill-grid display is for the Manage Tags
+   page alone, not reused on the entry detail page's own Tags/Personality
+   containers.
+   #459: her follow-up -- each section (and each Personality inner section,
+   below) now sits in its own bordered container instead of being separated
+   by a plain divider line, so the whole page scans more easily at a glance. */
+.tag-manage-section {
+  display: flex; flex-direction: column; align-items: stretch;
+  border: 1.5px solid var(--border); border-radius: 0; background: var(--card); padding: 14px;
+}
+.tag-manage-section-header { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.tag-manage-section-title { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px; color: var(--darkred); text-decoration: underline; text-align: center; }
+.tag-manage-section-tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.tag-manage-section-tags .tag-chip {
+  width: auto; box-sizing: border-box; justify-content: center;
+  background: var(--card); color: var(--darkred); border: 1.5px solid var(--darkred);
+  border-radius: 999px; padding: 8px 16px;
+}
+.tag-manage-section-tags .tag-chip.custom { background: var(--card); color: var(--darkred); border-color: var(--darkred); }
+.tag-manage-section-tags .tag-chip.readonly:hover { background: var(--darkred); color: var(--text-on-dark); }
+/* #472: the entry-detail Stats container's Shelf/Format/Playlist rows --
+   split out from the .tag-manage-section-* classes above (which this used to
+   literally reuse) into their own classes, so removing the bordered box here
+   can never also strip it off the real Manage Tags page. Same centered,
+   underlined title + centered pill row look as those, just no
+   border/background box behind it -- the 14px side padding keeps items
+   within the same margin the old box used to mark. */
+.stats-section { display: flex; flex-direction: column; align-items: stretch; padding: 0 14px; }
+.stats-section-header { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.stats-section-title { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px; color: var(--darkred); text-decoration: underline; text-align: center; }
+.stats-section-tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.stats-section-divider { }
+/* #456: Personality's own inner sections (her "+ Inner Section" request).
+   #459: now a full bordered box of its own (was just a left-edge accent
+   line), with the same up/down reorder header the top-level sections have. */
+.tag-manage-inner-sections { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.tag-manage-inner-section {
+  border: 1.5px solid var(--border); border-radius: 0; background: var(--card-2); padding: 10px 12px;
+}
+.tag-manage-inner-header { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+.tag-manage-inner-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--darkred); opacity: .8; margin-bottom: 6px; }
+.tagmgr-count { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
+.tagmgr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.tagmgr-actions .icon-btn-inline { font-size: 16px; padding: 2px; }
+
+/* "Saving…" / "Saved" status on the entry detail header -- see the
+   SAVE_IN_FLIGHT comment in app.js for why this exists. Empty/idle state
+   takes up no visible space; .saving pulses gently so it reads as
+   "something's happening" without being distracting mid-edit, .saved fades
+   in and then (via the inline timer in app.js) back out on its own. */
+.save-status-indicator { font-size: 11.5px; font-weight: 700; text-align: center; width: 100%; min-height: 1px; color: var(--text-dim); transition: opacity .3s ease; }
+.save-status-indicator:empty { display: none; }
+.save-status-indicator.saving { color: var(--yellow, #caa23a); animation: save-status-pulse 1.1s ease-in-out infinite; }
+.save-status-indicator.saved { color: var(--green, #3aa35a); }
+@keyframes save-status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+.tagmgr-tabs { display: flex; gap: 8px; margin: 4px 0 12px; flex-wrap: wrap; row-gap: 8px; }
+.tagmgr-tab {
+flex: 1; text-align: center; padding: 8px 10px; border-radius: 0; font-size: 12.5px; font-weight: 700;
+background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); cursor: pointer;
+}
+.tagmgr-tab.active { background: var(--pink); color: var(--text-on-dark); border-color: var(--border); box-shadow: none; }
+.tagmgr-sort-select {
+flex: 0 0 auto; padding: 8px 10px; border-radius: 0; font-size: 12.5px; font-weight: 700;
+background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); cursor: pointer;
+}
+
+.tag-suggestion-row {
+display: flex; align-items: center; justify-content: space-between; gap: 10px;
+padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px;
+}
+.tag-suggestion-row:last-child { border-bottom: none; }
+.tag-suggestion-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* ---------- Similar-tag suggestions ---------- */
+.tag-similar-box {
+margin-top: 6px; padding: 8px 10px; background: var(--card-2); border: 1px solid var(--border);
+border-radius: 0; font-size: 11.5px;
+}
+.tag-similar-box .label { color: var(--text-dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
+.tag-similar-chip {
+display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; margin: 0 5px 5px 0;
+background: var(--card); border: 1px solid var(--border); border-radius: 0; font-size: 12px;
+color: var(--text); cursor: pointer;
+}
+.tag-similar-chip:hover { border-color: var(--yellow); }
+
+@media (min-width: 640px) {
+.cover-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+}
+
+/* ---------- Auth screen (sign in / create account) ---------- */
+.auth-screen {
+min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.auth-card {
+width: 100%; max-width: 340px; background: var(--card); border: 1px solid var(--border);
+border-radius: 0; padding: 24px 20px;
+}
+.auth-title { font-size: 22px; font-weight: 700; text-align: center; margin-bottom: 6px; }
+.auth-sub { font-size: 12.5px; color: var(--text-dim); text-align: center; line-height: 1.4; margin-bottom: 18px; }
+.auth-tabs {
+display: flex; background: var(--navy-2); border: 1px solid var(--border); border-radius: 0;
+padding: 3px; margin-bottom: 16px;
+}
+.auth-tab {
+flex: 1; text-align: center; padding: 7px 0; font-size: 12.5px; font-weight: 700; color: var(--text-dim);
+border-radius: 0; cursor: pointer;
+}
+.auth-tab.active { background: linear-gradient(135deg, var(--purple), var(--pink)); color: #ffffff; }
+.auth-error { color: var(--red-flag); font-size: 12px; margin: 4px 0 10px; line-height: 1.4; }
+.auth-submit-btn { width: 100%; margin-top: 6px; }
+.auth-submit-btn:disabled { opacity: .6; }
+.auth-forgot { text-align: center; font-size: 12px; color: var(--purple); margin-top: 14px; cursor: pointer; }
+
+/* ---------- Account panel (Tags screen) ---------- */
+.cross-ref-row {
+display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+background: var(--pink); border: 2px solid var(--border); border-radius: 0; box-shadow: none;
+padding: 10px 14px; margin: 0 0 20px; font-size: 12.5px; font-weight: 700; text-align: center;
+}
+.cross-ref-row a { color: var(--text); text-decoration: underline; }
+.cross-ref-row-compact {
+flex-wrap: nowrap; gap: 6px; padding: 8px 10px; margin: 10px 0 0; box-shadow: none;
+}
+.cross-ref-row-compact .ref-btn {
+padding: 5px 9px; font-size: 11px; white-space: nowrap; text-decoration: none; flex: 0 1 auto;
+}
+
+.account-panel {
+display: flex; align-items: center; justify-content: space-between; gap: 10px;
+background: var(--card); border: 1px solid var(--border); border-radius: 0;
+padding: 10px 12px; margin-bottom: 12px;
+}
+.account-label { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; }
+.account-email { font-size: 13px; color: var(--text); margin-top: 2px; word-break: break-all; }
+.account-panel [data-sign-out] {
+flex-shrink: 0; font-size: 12px; color: var(--text-dim); border: 1px solid var(--border);
+border-radius: 0; padding: 6px 12px;
+}
+
+/* ---------- Mobile: prevent iOS Safari's auto-zoom-on-focus ---------- */
+@media (max-width: 700px) {
+input, textarea, select { font-size: 16px !important; }
+}
+
+
+/* deploy-trigger: force fresh Pages build after GitHub Actions outage */
+
+.crossref-modal-title {
+background: var(--cyan); color: var(--text-on-dark); font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: .04em;
+margin: -18px -18px 14px; padding: 12px 18px; border-bottom: 2px solid var(--border);
+}
+.crossref-modal-body { background: var(--yellow); margin: 0 -18px -18px; padding: 16px 18px; }
+
+
+/* Mobile: homepage filter dropdowns/buttons match the blue chips; Stats format buttons in 2 columns */
+@media (max-width: 700px) {
+  .rating-filter-select, .tag-ms-toggle, .dd-toggle { font-size: 12px !important; letter-spacing: .02em; }
+  .stats-format-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+
+/* Character flag colors: thick frame + dark name-field outline with light fill */
+.notes-lead-col[data-flag="green"] .polaroid-frame { border: 4.5px solid #1e6b3a; }
+.notes-lead-col[data-flag="red"] .polaroid-frame { border: 4.5px solid #b71c1c; }
+.notes-lead-col[data-flag="black"] .polaroid-frame { border: 4.5px solid #000; }
+/* #454: flag tint now just colors the underline, since name/age are plain
+   lines (no fill) now. */
+.notes-lead-col[data-flag="green"] .lead-name-input, .notes-lead-col[data-flag="green"] .lead-age-input { border-bottom-color: #1e6b3a; }
+.notes-lead-col[data-flag="red"] .lead-name-input, .notes-lead-col[data-flag="red"] .lead-age-input { border-bottom-color: #b71c1c; }
+.notes-lead-col[data-flag="black"] .lead-name-input, .notes-lead-col[data-flag="black"] .lead-age-input { border-bottom-color: #000; }
+
+/* #402: Notes container horizontal redesign -- Main Lead/Main Character
+   each stack full-width (title+name/age on top, a tall photo on the left
+   with the button rows filling the rest of the space to its right),
+   replacing the old side-by-side two-column layout.
+   #406: title/name-age row and photo/buttons row are now a shared CSS
+   Grid (same two-column template on both rows) instead of two
+   independently-flexing rows -- per her report of a messy, non-aligned
+   break between the "photo column" and the "name/buttons column", with
+   the title pill overlapping into the right column. The old flex-basis
+   approach *looked* like it used the same width (160px/110px) for both
+   the title and the photo, but .polaroid-frame forces
+   box-sizing:content-box with its own padding/border (see that rule
+   above), so the photo's actual rendered width was ~22px wider than the
+   title's at the same declared width -- a Grid column is shared by both
+   rows so this can't drift, and box-sizing:border-box is forced back on
+   just the photo slot below so it exactly fills its column instead of
+   overflowing it again. */
+/* #417: margin-bottom bumped from 4px -- she called the gap between the
+   Main Lead block and the formatting-button toolbar/text box below it too
+   squished. */
+.notes-lead-cols-h { display: flex; flex-direction: column; gap: 20px; margin-bottom: 18px; }
+.notes-lead-top-row, .notes-lead-body-h {
+  display: grid; grid-template-columns: 160px 1fr; gap: 8px; align-items: stretch;
+}
+.notes-lead-top-row { margin-bottom: 8px; }
+.notes-lead-title-h {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  width: 100%; box-sizing: border-box;
+  background: var(--pink); color: var(--text-on-dark); border: 2px solid var(--border); border-radius: 0;
+  box-shadow: none; font-weight: 800; text-transform: uppercase; font-size: 12px;
+  padding: 8px 4px; letter-spacing: .02em;
+}
+.notes-lead-nameage-row-h { display: flex; gap: 8px; min-width: 0; }
+.notes-lead-nameage-row-h .lead-name-input { flex: 1; width: auto; margin: 0; }
+.notes-lead-nameage-row-h .lead-age-input { flex: 0 0 60px; width: 60px; margin: 0; }
+/* #417: restored to a square (her "like it was originally" -- the #402
+   horizontal redesign had stretched this to fill the row's full height,
+   which read as squished once the button column grew taller than the
+   photo's natural width). aspect-ratio back to 1/1 gives it a fixed,
+   always-square size from its 160px grid column; align-self: start stops
+   the grid's default item-stretch from re-stretching it to match the
+   button column's height. */
+.char-photo-slot.polaroid-frame.notes-lead-photo-h {
+  width: 100%; box-sizing: border-box; aspect-ratio: 1/1; height: auto; margin: 0; align-self: start;
+}
+/* #418: back to space-between (readopted from #416's flex-start). #416
+   fixed a real mismatch, but the cause was the photo stretching to an
+   inconsistent height between Main Character/Main Lead -- now that the
+   photo is pinned to a fixed square (#417), both blocks' photos are
+   always the same height, so that mismatch can't happen anymore. With a
+   fixed-height box to fill, flex-start just left empty space bunched at
+   the bottom (her "distribute more evenly" report); space-between spreads
+   the 3 rows evenly across the box's full height, flush with the photo's
+   top and bottom, in both blocks identically. */
+/* #428: space-between was spreading the 3 rows evenly across the photo's
+   full height, which read as literal gaps of white space between the
+   dropdowns once the photo got taller than the rows' own content -- her
+   report. flex-start packs them tight against each other instead (just the
+   8px gap, no stretched-out spacing), and the Personality row (always
+   last) gets flex: 1 below so any leftover vertical space goes to IT
+   specifically rather than becoming a gap -- which also happens to be
+   exactly the room it needs as she adds more Personality tags while
+   reading and its chip box grows taller. */
+.notes-lead-buttons-h { min-width: 0; display: flex; flex-direction: column; gap: 8px; justify-content: flex-start; }
+.flag-picker-h { display: flex; gap: 8px; width: 100%; margin: 0; }
+.flag-picker-h:last-child { flex: 1; align-items: stretch; }
+.flag-picker-h:last-child .tag-section-tags { align-content: flex-start; }
+.flag-picker-h .lead-flag-btn { flex: 1; min-width: 0; }
+/* #403: her standing rule -- a button filling a line item never shows "...";
+   fitFlagButtonRows() in app.js measures each row after render and shrinks
+   this span's font-size (via an inline style) until the full label fits on
+   one line, so no fixed/smaller font-size is hard-coded here for any
+   particular row (Energy's multi-word labels included) -- white-space:nowrap
+   is the only thing CSS needs to set, the sizing itself is dynamic. */
+.flag-picker-h .lead-flag-btn span { display: block; width: 100%; white-space: nowrap; }
+/* #405/#410: the Notes container's lead-attribute rows are dropdowns
+   (renderLeadPickDropdown -> the shared renderDropdownToggle/.dd-wrap
+   component) instead of button rows -- each one flexes to share its
+   .flag-picker-h row same as the old buttons did, and its picked-item
+   chips (shown once more than one thing is picked, e.g. Personality)
+   render INSIDE the toggle box itself (.dd-chip-wrap) rather than as a
+   separate row underneath it. */
+.flag-picker-h .dd-wrap { flex: 1; min-width: 0; }
+.flag-picker-h .dd-toggle { font-size: 11.5px; padding: 7px 8px; }
+.flag-picker-h .dd-panel .tag-pool { max-height: 180px; }
+.notes-lead-block-h[data-flag="green"] .polaroid-frame { border: 4.5px solid #1e6b3a; }
+.notes-lead-block-h[data-flag="red"] .polaroid-frame { border: 4.5px solid #b71c1c; }
+.notes-lead-block-h[data-flag="black"] .polaroid-frame { border: 4.5px solid #000; }
+.notes-lead-block-h[data-flag="green"] .lead-name-input, .notes-lead-block-h[data-flag="green"] .lead-age-input { border-color: #1e6b3a; background: #d6ecdd; color: #000; }
+.notes-lead-block-h[data-flag="red"] .lead-name-input, .notes-lead-block-h[data-flag="red"] .lead-age-input { border-color: #b71c1c; background: #f6d6d6; color: #000; }
+.notes-lead-block-h[data-flag="black"] .lead-name-input, .notes-lead-block-h[data-flag="black"] .lead-age-input { border-color: #000; background: #dcdcdc; color: #000; }
+@media (max-width: 640px) {
+  .notes-lead-top-row, .notes-lead-body-h { grid-template-columns: 110px 1fr; }
+  .notes-lead-title-h { font-size: 10.5px; }
+  /* #440: the Notes container's Personality row (renderLeadPickDropdown's
+     pink-header-plus-chip-box layout, same shape as the Tags container's
+     own sections) sits the "PERSONALITY" header beside the chip pool on
+     desktop, with .flag-picker-h:last-child's align-items:stretch making
+     that fixed 100px-wide header match the chip box's full height -- on a
+     narrow phone screen that chip box is routinely much taller than the
+     header's own text needs, so most of that pink block ends up as her
+     reported "negative pink space." Stacking header-above-chips here
+     instead lets the header shrink to just its own content height, same
+     fix already applied to Manage Sections' .tag-section-header-manage.
+     Scoped to just this one Personality instance (.flag-picker-h:last-child)
+     so the regular Tags container's own sections keep their side-by-side
+     look, which she hasn't asked to change. */
+  .flag-picker-h:last-child .tag-section-row { flex-direction: column; align-items: stretch; }
+  .flag-picker-h:last-child .tag-section-header { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+}
+
+/* Rating container: 10 categories, 5 per row */
+.rating-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; row-gap: 18px; }
+@media (max-width: 700px) {
+  .rating-grid { gap: 4px; row-gap: 14px; }
+  .rating-block .label { font-size: 8.5px; letter-spacing: 0; padding: 6px 1px; box-shadow: none; overflow: hidden; }
+  .rating-icons { padding: 0; gap: 6px; }
+  .rating-icons span { width: 26px; height: 26px; font-size: 11px; }
+}
+
+/* ---------- Playlists & Awards ---------- */
+/* #465: her catch -- the Playlists panel's header (homepage section AND the
+   individual playlist page) was still the old bright "cyan"/sky-blue
+   (--blue) from before the teal/cream redesign, instead of the same --teal
+   every other panel header already uses (#454/#455). No override here now,
+   so .panel-title-row's own default (background: var(--teal)) applies. */
+:root { --blue: #6fb6ff; --blue-soft: #e3f1ff; }
+.coll-open-btn {
+  background: var(--card); color: var(--text); border: 1.5px solid var(--border); box-shadow: none;
+  font-family: inherit; font-weight: 800; font-size: 11px; text-transform: uppercase; padding: 4px 10px; cursor: pointer; flex: 0 0 auto;
+}
+.coll-add-thumb { border: 3px dashed var(--border) !important; background: var(--blue-soft); font-size: 34px; font-weight: 800; color: var(--text); }
+.coll-add-tile .cover-title { color: var(--text-dim); }
+.create-playlist-row { display: flex; justify-content: center; margin-top: 10px; }
+/* #416: it's a button, not a dropdown, so it's pink like Linked/Unlinked --
+   not the same blue as the collection dropdowns above it. */
+.create-playlist-btn {
+  background: var(--pink); color: var(--text-on-dark); border: 1.5px solid var(--border); box-shadow: none;
+  font-family: inherit; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; font-size: 13px; padding: 9px 22px; cursor: pointer;
+}
+.coll-row-content { flex-direction: column; align-items: stretch; }
+.coll-chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; align-items: center; }
+.coll-chip {
+  background: var(--blue); color: var(--text); border: 1.5px solid #000; border-radius: 0; font-family: inherit;
+  font-weight: 800; font-size: 12px; padding: 6px 12px; cursor: pointer;
+}
+.coll-empty-bar { flex: 1 1 120px; min-height: 30px; background: var(--pink-soft); border: 1.5px solid #000; }
+.coll-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.coll-toolbar .ref-btn[disabled] { opacity: .4; cursor: default; }
+.coll-card-wrap { position: relative; }
+.coll-remove-x {
+  position: absolute; top: 4px; left: 4px; z-index: 2; width: 26px; height: 26px; border-radius: 0;
+  background: var(--red-flag); color: #fff; border: 1.5px solid var(--border); font-weight: 800; cursor: pointer; font-family: inherit;
+}
+.coll-read-results { max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.coll-read-hit {
+  display: flex; gap: 10px; align-items: center; text-align: left; background: var(--card); color: var(--text);
+  border: 1.5px solid var(--border); padding: 6px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.coll-read-hit img, .coll-read-noimg { width: 34px; height: 50px; object-fit: cover; background: var(--card-2); flex: 0 0 auto; display: block; }
+
+/* Missing cover/summary: side arrows on the detail page */
+.detail-nav-arrow {
+  position: fixed; top: 50%; transform: translateY(-50%); z-index: 50;
+  width: 40px; height: 64px; background: var(--blue, #6fb6ff); color: var(--text);
+  border: 2px solid var(--border); box-shadow: none; border-radius: 0;
+  font-size: 30px; font-weight: 800; line-height: 1; cursor: pointer; font-family: inherit; opacity: .92;
+}
+.detail-nav-arrow.left { left: 4px; }
+.detail-nav-arrow.right { right: 4px; }
+.detail-nav-count {
+  position: fixed; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 50;
+  background: var(--card); border: 1.5px solid var(--border); box-shadow: none; padding: 3px 10px; font-size: 12px; font-weight: 800;
+}
+
+/* #454: paper-grain "stamp" texture, layered over every solid color-filled
+   surface app-wide (her "retro Asian stamp" aesthetic). Placed at the very
+   end of the file on purpose -- each of these selectors sets its own
+   background via the `background:` shorthand elsewhere above, and shorthand
+   resets background-image to none, so this has to win the cascade by
+   coming last (same specificity, later wins) rather than by being more
+   specific. */
+body, .panel, .panel-title, .panel-title-row, .tag-chip, .stats-pill.active,
+.lead-attr-pill.active, .btn-primary, .tab-pill.active, .chip.active,
+.mood-chip.active, .ref-btn.active, .tagmgr-tab.active, .toggle-switch.on,
+.lead-flag-btn.active, .tag-pool-chip.active, #detail-tag-pool .tag-pool-chip.active, .tag-pool-pills .tag-pool-chip.active,
+.rating-icons span.filled, .detail-action-pill {
+  background-image: var(--grain);
+  background-blend-mode: multiply;
+}
+
+/* #454: Database/Settings redesign -- one bold header line holding both
+   labels, per her mockup. */
+.settings-bold-header { font-weight: 700; font-size: 13px; color: var(--darkred); margin: 2px 0 12px; }
