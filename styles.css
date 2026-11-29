@@ -102,13 +102,18 @@ position: sticky; top: 0; z-index: 40; height: var(--global-header-h); box-sizin
 display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) 14px 8px;
 background: var(--purple); border-bottom: 2px solid var(--border);
 }
+/* #471: her catch -- this pill was still the old bright cyan from before
+   the teal/cream/dark-red redesign (same leftover-palette issue as the
+   Playlists panel header was, #465). Dark-red fill / cream text is the
+   same confirmed pairing (--text-on-dark) used everywhere else a dark-red
+   surface needs text on it. */
 .global-header-brand {
 display: flex; align-items: center; gap: 6px; cursor: pointer; flex-shrink: 0;
-background: var(--cyan); border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 12px;
+background: var(--darkred); border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 12px;
 }
 .global-header-logo { font-size: 17px; line-height: 1; }
 .global-header-logo img { display: block; height: 22px; width: auto; border-radius: 0; }
-.global-header-title { font-weight: 800; font-size: 13px; letter-spacing: .01em; white-space: nowrap; color: var(--text); }
+.global-header-title { font-weight: 800; font-size: 13px; letter-spacing: .01em; white-space: nowrap; color: var(--text-on-dark); }
 .global-search-bar {
 flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
 background: var(--pink); border: 1.5px solid var(--border); border-radius: 999px;
@@ -374,11 +379,12 @@ transition: max-height .25s ease, opacity .2s ease, margin .2s ease;
 display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px;
 }
 .cover-card { cursor: pointer; }
-/* #455: every homepage section (Recents, each Shelf row, Playlists) shows
-   one "line" at a time, with arrows on either side to page through the rest
-   of that section. #457: that line is a regular 6-across row (like the old
-   full shelf grid), not a single card -- the arrows now page through the
-   rest in batches of 6 instead of one at a time. */
+/* #471: Recents is now the only homepage section that pages through one
+   batch of 6 at a time with side arrows -- every other section (each
+   Shelf row, Suggested Matches, Playlists) went back to the plain capped
+   grid (.cover-grid, below) + "Show all" button. Arrows shrunk from 34px
+   to 24px per her catch -- on mobile they were eating enough width beside
+   the fixed 6-across grid to make every cover noticeably too small. */
 .home-carousel-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
 .home-carousel-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
 .home-carousel-viewport { flex: 1 1 auto; min-width: 0; }
@@ -387,15 +393,18 @@ display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap
 }
 .home-carousel-viewport .cover-card { width: 100%; }
 .home-carousel-arrow {
-  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px;
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 999px;
   border: 1.5px solid var(--darkred); background: var(--card); color: var(--darkred);
-  font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+  font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer;
   display: flex; align-items: center; justify-content: center; padding: 0;
 }
 .home-carousel-arrow:disabled { opacity: .3; cursor: default; }
 .home-carousel-counter { font-size: 11px; color: var(--text-dim); }
 .home-carousel-add { flex: 0 0 auto; width: 76px; }
 .home-carousel-add .cover-thumb { aspect-ratio: 2/3; }
+/* #471: "Show all" button under every capped homepage grid (everything
+   except Recents). */
+.home-show-all-btn { display: block; margin: 10px auto 0; }
 .cover-thumb {
 width: 100%; aspect-ratio: 2/3; border-radius: 0; background: var(--card);
 border: 1px solid var(--border); overflow: hidden; position: relative;
@@ -1030,6 +1039,25 @@ width: 100%; background: var(--navy-2); color: var(--text); border: 1px solid va
 border-radius: 0; padding: 8px; font-size: 13.5px; resize: vertical; min-height: 70px;
 }
 
+/* #472: the Tags search bar + applied-tags display, relocated here from
+   its old standalone panel -- sits between the Main Character/Main Lead
+   blocks and the notes toolbar, full width of the Notes container (the
+   .tag-sections/.tag-add-search-toggle markup inside is unchanged, already
+   100% width, so it fills this space the same way it filled its old panel).
+   Own title style rather than reusing .panel-title, since this one's
+   centered/underlined (matching the Stats container's section headers)
+   and always visible -- no collapse toggle like the old panel had. */
+.notes-tags-section { margin-bottom: 18px; }
+.notes-tags-title {
+  font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px;
+  color: var(--darkred); text-decoration: underline; text-align: center; margin-bottom: 10px;
+}
+/* Her clarified answer: this section reads centered, not left-aligned, like
+   the Stats container's pill rows -- scoped to .notes-tags-section only so
+   the same .tag-hyperlink-row/.tag-add-search-toggle classes used elsewhere
+   (e.g. the duplicate-entry comparison view) are untouched. */
+.notes-tags-section .tag-add-search-toggle { text-align: center; }
+.notes-tags-section .tag-hyperlink-row { text-align: center; }
 .notes-toolbar { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .notes-fmt-btn {
 background: var(--pink-soft); color: var(--text); border: 1.5px solid var(--border); border-radius: 0;
@@ -1293,6 +1321,18 @@ border: 1px solid var(--border); border-radius: 0; margin-bottom: 8px;
 }
 .tag-manage-section-tags .tag-chip.custom { background: var(--card); color: var(--darkred); border-color: var(--darkred); }
 .tag-manage-section-tags .tag-chip.readonly:hover { background: var(--darkred); color: var(--text-on-dark); }
+/* #472: the entry-detail Stats container's Shelf/Format/Playlist rows --
+   split out from the .tag-manage-section-* classes above (which this used to
+   literally reuse) into their own classes, so removing the bordered box here
+   can never also strip it off the real Manage Tags page. Same centered,
+   underlined title + centered pill row look as those, just no
+   border/background box behind it -- the 14px side padding keeps items
+   within the same margin the old box used to mark. */
+.stats-section { display: flex; flex-direction: column; align-items: stretch; padding: 0 14px; }
+.stats-section-header { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.stats-section-title { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 14px; color: var(--darkred); text-decoration: underline; text-align: center; }
+.stats-section-tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.stats-section-divider { }
 /* #456: Personality's own inner sections (her "+ Inner Section" request).
    #459: now a full bordered box of its own (was just a left-edge accent
    line), with the same up/down reorder header the top-level sections have. */
