@@ -3643,6 +3643,23 @@ async function setTagSectionOverride(name, section) {
   TAG_SECTION_OVERRIDES[key] = section;
   await idbPut(STORE_META, { key: 'tagSectionOverrides', value: TAG_SECTION_OVERRIDES });
   pushMetaField('tagSectionOverrides', TAG_SECTION_OVERRIDES);
+  // #473: her catch -- Manage Sections and the per-lead Personality dropdown
+  // weren't agreeing on what counted as a Personality tag. Manage Sections'
+  // bucket is driven straight off sectionForTag() (so dragging any tag onto
+  // Personality here, or pinning a brand-new tag there via the "+ Add Tag"
+  // box's section-context auto-pin a few lines below this function's other
+  // caller, immediately puts it in that bucket) -- but the per-lead picker
+  // only ever offers words out of CUSTOM_PERSONALITY_WORDS, which this never
+  // touched. A tag could end up correctly filed under Personality on the
+  // Manage Sections side while staying invisible as a pickable option on
+  // every entry's Main Character/Main Lead. Keeping CUSTOM_PERSONALITY_WORDS
+  // in sync right here -- the one place a tag's section actually becomes
+  // Personality by hand -- means every path that lands a tag there (drag-
+  // and-drop, or a fresh tag typed straight into Personality's own section)
+  // makes it pickable too, not just filed. addCustomPersonalityWord() already
+  // no-ops on a case-insensitive dupe and clears the word's delete-tombstone
+  // if it had one, same as deliberately re-adding it any other way.
+  if (section === 'Personality') await addCustomPersonalityWord(name);
 }
 // #452: when each tag was first added, so the new per-section dropdown
 // (renderDetailTagPool) can list tags in the order she added them instead
@@ -4393,6 +4410,44 @@ async function runTagCaseDedupeOnce() {
     await idbPut(STORE_META, { key: 'tagCaseDedupeDone', value: true });
   } catch (err) {
     console.error('Tag case-dedupe migration failed:', err);
+  }
+}
+
+// #473: one-time backfill for her "Personality dropdown doesn't match Manage
+// Sections" report. Root cause: Manage Sections' Personality bucket lists
+// every tag sectionForTag() resolves to Personality (which includes ones she
+// dragged there by hand, via setTagSectionOverride), but the per-lead
+// Personality picker only ever offered words out of CUSTOM_PERSONALITY_WORDS
+// -- a drag-and-drop move never touched that pool, so a tag could be
+// correctly filed under Personality and still be invisible as something she
+// could actually pick for a Main Character/Main Lead. setTagSectionOverride
+// itself is fixed above to keep them in sync for every move from now on;
+// this is the one-time catch-up for tags that were already filed there
+// before that fix existed.
+async function runPersonalitySectionSyncOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'personalitySectionSyncDone');
+    if (done && done.value) return;
+    const counts = allTagCounts();
+    const known = new Set(Array.from(CUSTOM_PERSONALITY_WORDS).map((w) => w.toLowerCase()));
+    let added = 0;
+    Object.keys(counts).forEach((name) => {
+      if (isHiddenTag(name)) return;
+      if (known.has(name.toLowerCase())) return;
+      if (sectionForTag(name) !== 'Personality') return;
+      CUSTOM_PERSONALITY_WORDS.add(name);
+      known.add(name.toLowerCase());
+      DELETED_PERSONALITY_WORD_KEYS.delete(normalizeTagKey(name));
+      DELETED_PERSONALITY_WORD_TS[normalizeTagKey(name)] = Date.now();
+      added++;
+    });
+    if (added) {
+      await persistPersonalityWordState();
+      console.log(`Personality section sync: added ${added} already-filed tag(s) to the picker's word pool.`);
+    }
+    await idbPut(STORE_META, { key: 'personalitySectionSyncDone', value: true });
+  } catch (err) {
+    console.error('Personality section sync migration failed:', err);
   }
 }
 
@@ -14666,6 +14721,7 @@ async function boot() {
         await unhideBasicsAttrTagsOnce();
         runCoupleToPersonalityMigrationOnce();
         runTagCaseDedupeOnce();
+        runPersonalitySectionSyncOnce();
       }
       render();
       // A genuinely brand-new account (no entries/reactions/H images ever
