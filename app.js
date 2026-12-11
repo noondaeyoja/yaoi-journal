@@ -3211,8 +3211,19 @@ function render() {
   // own scrollable tag-pool box -- root.innerHTML below recreates that div
   // from scratch, which would otherwise always reset ITS scroll to the top
   // even though the outer page scroll is restored just fine.
-  const __prevTagPoolEl = document.getElementById('detail-tag-pool');
-  const __preRenderTagPoolScroll = __prevTagPoolEl ? __prevTagPoolEl.scrollTop : 0;
+  // #474: her catch -- this only ever covered #detail-tag-pool (the Notes
+  // container's "+ Add Tag" box), not the per-lead Personality dropdowns
+  // (#personality-pool-uke/-semi), which rebuild the exact same way on every
+  // background render (a pill toggle, autosave, a remote sync echo, ...) and
+  // so kept snapping back to the top of the list mid-scroll -- while the
+  // Notes one, covered here all along, never did. Generalized to a list of
+  // pool ids so any scrollable tag-pool box added later just needs adding
+  // to this array, not its own copy of this whole mechanism.
+  const __scrollPreservedPoolIds = ['detail-tag-pool', 'personality-pool-uke', 'personality-pool-semi'];
+  const __preRenderPoolScrolls = __scrollPreservedPoolIds.map((id) => {
+    const el = document.getElementById(id);
+    return [id, el ? el.scrollTop : 0];
+  });
 document.body.dataset.bg = BG_MODE;
   const root = document.getElementById('view-root');
   if (!CURRENT_USER) {
@@ -3245,10 +3256,11 @@ document.body.dataset.bg = BG_MODE;
   attachDetailNavHandlers(root);
   resetHeaderScrollHide();
   if (__preRenderScrollY > 0) window.scrollTo(0, __preRenderScrollY);
-  if (__preRenderTagPoolScroll > 0) {
-    const tagPoolEl = document.getElementById('detail-tag-pool');
-    if (tagPoolEl) tagPoolEl.scrollTop = __preRenderTagPoolScroll;
-  }
+  __preRenderPoolScrolls.forEach(([id, scroll]) => {
+    if (scroll <= 0) return;
+    const el = document.getElementById(id);
+    if (el) el.scrollTop = scroll;
+  });
   // #403: fit the Notes container's button-row labels every render (cheap --
   // only runs when .flag-picker-h rows actually exist, i.e. the detail page).
   fitFlagButtonRows(root);
@@ -3583,6 +3595,20 @@ async function setSuggestionsCollapsed(collapsed) {
   await idbPut(STORE_META, { key: 'tagSuggestionsCollapsed', value: collapsed });
   pushMetaField('tagSuggestionsCollapsed', collapsed);
 }
+// #475: her request -- "pull up similar tags/duplicate tags to keep my tag
+// list tight." The auto "💡 Suggestions" panel already existed but always
+// capped itself at 6 pairs; this flag lets her reveal every detected pair
+// instead (not persisted -- resets to collapsed each session, same as
+// TAG_MGR_SORT/TAB).
+let TAG_MGR_SUGGESTIONS_EXPANDED = false;
+// #475: on-demand "🔎 Check a Tag for Duplicates" panel -- lets her type ANY
+// tag name (not just ones the automatic panel happened to pair up) and see
+// everything similar to it. _INPUT_PENDING is the raw box text, preserved
+// across a render the same way TAG_MGR_SEARCH_PENDING is; _QUERY is the tag
+// actually last checked (set only when she hits Enter/"Check"), which is
+// what drives the results shown below the box.
+let TAG_MGR_CHECKSIM_INPUT_PENDING = '';
+let TAG_MGR_CHECKSIM_QUERY = '';
 // Homepage shelf rows (Currently Reading, Completed, etc. — see homeSectionHtml())
 // each remember their own collapsed/expanded state here, keyed by row id, so
 // a section she's collapsed stays collapsed across visits/devices instead of
@@ -5853,36 +5879,37 @@ async function tagRenameFlow(oldName) {
   showToast('Renamed');
   return true;
 }
-async function tagMergeFlow(name) {
-  const target = await pickMergeTarget(name);
-  if (!target || target === name) return false;
-  // #426: same idea as the rename hook above -- if `name` is a managed
-  // Personality word, fold its per-lead picks into `target` too, and if
-  // `target` isn't already a known word (preset or custom), register it so
-  // it's pickable/manageable going forward.
-  const personalityMatch = findCustomPersonalityWord(name);
+// #475: shared direct-merge core (no "which tag?" prompt) -- factored out of
+// tagMergeFlow below so the automatic "💡 Suggestions" merge button and the
+// new "🔎 Check a Tag for Duplicates" panel can both merge in one click
+// without duplicating this logic a third time, and both now get the same
+// Personality-word fold-in (#426) that only tagMergeFlow used to have (the
+// Suggestions panel's merge button had its own older copy that was missing
+// it -- folded in here too).
+async function mergeTagDirect(dropName, keepName) {
+  const personalityMatch = findCustomPersonalityWord(dropName);
   if (personalityMatch) {
-    if (!allKnownPersonalityWords().has(target.toLowerCase())) await addCustomPersonalityWord(target);
+    if (!allKnownPersonalityWords().has(keepName.toLowerCase())) await addCustomPersonalityWord(keepName);
     await deleteCustomPersonalityWord(personalityMatch);
   }
   for (const e of ALL_ENTRIES) {
     let changed = false;
-    if ((e.tags || []).includes(name)) {
-      e.tags = e.tags.filter((t) => t !== name);
-      if (!e.tags.includes(target) && !(e.customTags || []).includes(target)) e.tags.push(target);
+    if ((e.tags || []).includes(dropName)) {
+      e.tags = e.tags.filter((t) => t !== dropName);
+      if (!e.tags.includes(keepName) && !(e.customTags || []).includes(keepName)) e.tags.push(keepName);
       changed = true;
     }
-    if ((e.customTags || []).includes(name)) {
-      e.customTags = e.customTags.filter((t) => t !== name);
-      if (!(e.tags || []).includes(target) && !e.customTags.includes(target)) e.customTags.push(target);
+    if ((e.customTags || []).includes(dropName)) {
+      e.customTags = e.customTags.filter((t) => t !== dropName);
+      if (!(e.tags || []).includes(keepName) && !e.customTags.includes(keepName)) e.customTags.push(keepName);
       changed = true;
     }
     if (personalityMatch) {
       ['uke', 'semi'].forEach((who) => {
         if (!e[who]) return;
         const arr = toPickArray(e[who].customPersonality);
-        if (arr.some((x) => x.toLowerCase() === name.toLowerCase())) {
-          e[who].customPersonality = Array.from(new Set(arr.map((x) => (x.toLowerCase() === name.toLowerCase() ? target : x))));
+        if (arr.some((x) => x.toLowerCase() === dropName.toLowerCase())) {
+          e[who].customPersonality = Array.from(new Set(arr.map((x) => (x.toLowerCase() === dropName.toLowerCase() ? keepName : x))));
           changed = true;
         }
       });
@@ -5890,6 +5917,11 @@ async function tagMergeFlow(name) {
     }
     if (changed) await saveEntry(e);
   }
+}
+async function tagMergeFlow(name) {
+  const target = await pickMergeTarget(name);
+  if (!target || target === name) return false;
+  await mergeTagDirect(name, target);
   showToast(`Merged "${name}" into "${target}"`);
   return true;
 }
@@ -6200,7 +6232,10 @@ function tagMergeSuggestions(activeNames, counts) {
       out.push({ type: 'merge', tagA: a, tagB: b, sig: 'merge:' + sigKey, combinedCount: (counts[a] || 0) + (counts[b] || 0) });
     }
   }
-  return out.sort((x, y) => x.combinedCount - y.combinedCount).slice(0, 6);
+  // #475: her catch -- used to cap at 6 pairs here, hiding most of them on a
+  // tag list with a lot of near-duplicates. Return everything now; the
+  // render layer decides how many to show up front and offers "Show all".
+  return out.sort((x, y) => x.combinedCount - y.combinedCount);
 }
 
 // #367: tags that are handled by dedicated toggle buttons elsewhere (flag
@@ -6458,12 +6493,17 @@ function renderTagManager() {
   // in attachRootHandlers already covers any panel with that markup).
   const mergeSuggestions = TAG_MGR_TAB === 'active' ? tagMergeSuggestions(activeNames, counts) : [];
   const suggestionCount = mergeSuggestions.length;
+  // #475: her catch -- this used to hard-cap at 6 inside tagMergeSuggestions
+  // itself, silently hiding the rest. Show 6 up front, with a toggle to see
+  // every detected pair when there are more than that.
+  const SUGGESTIONS_SHOWN_CAP = 6;
+  const visibleSuggestions = TAG_MGR_SUGGESTIONS_EXPANDED ? mergeSuggestions : mergeSuggestions.slice(0, SUGGESTIONS_SHOWN_CAP);
   const suggestionsHtml = suggestionCount ? `
     <div class="panel" style="border-color:var(--teal);">
       <div class="panel-title-row" data-collapsible="1" style="margin-bottom:10px;">
         <div class="panel-title" style="margin:0;">💡 Suggestions (${suggestionCount})</div>
       </div>
-        ${mergeSuggestions.map((s) => `
+        ${visibleSuggestions.map((s) => `
           <div class="tag-suggestion-row">
             <div>Merge <strong>${escapeHtml(s.tagB)}</strong> into <strong>${escapeHtml(s.tagA)}</strong>?</div>
             <div class="tag-suggestion-actions">
@@ -6471,6 +6511,39 @@ function renderTagManager() {
               <button class="btn-ghost" data-suggest-dismiss="${escapeHtml(s.sig)}">Not now</button>
             </div>
           </div>`).join('')}
+        ${suggestionCount > SUGGESTIONS_SHOWN_CAP ? `
+        <div style="text-align:center;margin-top:6px;">
+          <button class="btn-ghost" data-suggest-toggle-expand="1">${TAG_MGR_SUGGESTIONS_EXPANDED ? 'Show fewer' : `Show all ${suggestionCount}`}</button>
+        </div>` : ''}
+    </div>` : '';
+
+  // #475: her request -- an on-demand way to pull up similar/duplicate tags
+  // for ANY tag, not just ones the automatic panel above happened to pair up
+  // (that one only ever shows pairs where BOTH sides are active tags; this
+  // also catches it if she just wants to sanity-check a tag before using it
+  // again). Only offered on the Active tab, same scope as Suggestions.
+  const checksimQuery = TAG_MGR_CHECKSIM_QUERY.trim();
+  const checksimExactTag = checksimQuery ? activeNames.find((t) => normalizeTagKey(t) === normalizeTagKey(checksimQuery)) : null;
+  const checksimResults = checksimQuery ? findSimilarTags(checksimQuery).filter((t) => activeNames.includes(t) && t !== checksimExactTag) : [];
+  const checksimHtml = TAG_MGR_TAB === 'active' ? `
+    <div class="panel">
+      <div class="panel-title" style="margin:0 0 8px;">🔎 Check a Tag for Duplicates</div>
+      <div style="color:var(--text-dim);font-size:12px;margin-bottom:8px;">Type a tag to see other tags that look like the same idea -- typos, plural forms, reordered words.</div>
+      <div style="display:flex;gap:8px;${checksimQuery ? 'margin-bottom:10px;' : ''}">
+        <div class="search-bar" style="flex:1;margin-bottom:0;">
+          <span>🔍</span>
+          <input type="search" id="tagmgr-checksim-input" list="tagmgr-checksim-datalist" placeholder="Type a tag name..." value="${escapeHtml(TAG_MGR_CHECKSIM_INPUT_PENDING)}">
+        </div>
+        <button class="ref-btn" data-checksim-run="1">Check</button>
+      </div>
+      <datalist id="tagmgr-checksim-datalist">${activeNames.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('')}</datalist>
+      ${checksimQuery ? (checksimResults.length ? checksimResults.map((t) => `
+        <div class="tag-suggestion-row">
+          <div>${escapeHtml(capTag(t))} <span style="color:var(--text-dim);">(${counts[t]} entr${counts[t] === 1 ? 'y' : 'ies'})</span></div>
+          <div class="tag-suggestion-actions">
+            ${checksimExactTag ? `<button class="ref-btn" data-checksim-merge="${escapeHtml(t)}" data-checksim-keep="${escapeHtml(checksimExactTag)}">Merge into "${escapeHtml(checksimExactTag)}"</button>` : ''}
+          </div>
+        </div>`).join('') : `<div style="color:var(--text-dim);font-size:12px;">No similar tags found${checksimExactTag ? '' : ` -- and "${escapeHtml(checksimQuery)}" isn't a tag you're using yet`}.</div>`) : ''}
     </div>` : '';
 
   const rows = TAG_MGR_TAB === 'active'
@@ -6527,6 +6600,7 @@ function renderTagManager() {
       </div>
       ${tagsKindSwitchHtml()}
       ${suggestionsHtml}
+      ${checksimHtml}
       ${tabsHtml}
       ${TAG_MGR_TAB === 'manage' ? renderTagManageBuckets() : `
       <div id="tagmgr-list">${rows || `<div class="empty-state">${TAG_MGR_TAB === 'hidden' ? 'No hidden tags.' : 'No tags yet.'}</div>`}</div>
@@ -13559,22 +13633,54 @@ function attachRootHandlers() {
     el.onclick = async () => {
       const keepName = el.getAttribute('data-suggest-merge-a');
       const dropName = el.getAttribute('data-suggest-merge-b');
-      for (const e of ALL_ENTRIES) {
-        let changed = false;
-        if ((e.tags || []).includes(dropName)) {
-          e.tags = e.tags.filter((t) => t !== dropName);
-          if (!e.tags.includes(keepName) && !(e.customTags || []).includes(keepName)) e.tags.push(keepName);
-          changed = true;
-        }
-        if ((e.customTags || []).includes(dropName)) {
-          e.customTags = e.customTags.filter((t) => t !== dropName);
-          if (!(e.tags || []).includes(keepName) && !e.customTags.includes(keepName)) e.customTags.push(keepName);
-          changed = true;
-        }
-        if (changed) await saveEntry(e);
-      }
+      await mergeTagDirect(dropName, keepName);
       await dismissTagSuggestion(el.getAttribute('data-suggest-sig'));
       showToast(`Merged "${dropName}" into "${keepName}"`);
+      keepTagSearch();
+      render();
+    };
+  });
+  // #475: "Show all" / "Show fewer" toggle for the Suggestions panel, now
+  // that it isn't hard-capped at 6 anymore.
+  const suggestToggleExpand = root.querySelector('[data-suggest-toggle-expand]');
+  if (suggestToggleExpand) suggestToggleExpand.onclick = () => {
+    TAG_MGR_SUGGESTIONS_EXPANDED = !TAG_MGR_SUGGESTIONS_EXPANDED;
+    keepTagSearch();
+    render();
+  };
+  // #475: "🔎 Check a Tag for Duplicates" panel -- runs only on Enter/"Check"
+  // (not live per-keystroke like the main tagmgr-search box above) since it
+  // triggers a full render, and re-rendering on every keystroke would keep
+  // yanking focus out of the box the same way the bug she just had fixed
+  // (#474, the Personality dropdown scroll jump) was caused by renders
+  // stomping on in-progress UI state.
+  const checksimInput = root.querySelector('#tagmgr-checksim-input');
+  const checksimRunBtn = root.querySelector('[data-checksim-run]');
+  const runCheckSim = () => {
+    if (!checksimInput) return;
+    TAG_MGR_CHECKSIM_INPUT_PENDING = checksimInput.value;
+    TAG_MGR_CHECKSIM_QUERY = checksimInput.value;
+    keepTagSearch();
+    render();
+  };
+  if (checksimInput) {
+    checksimInput.oninput = () => { TAG_MGR_CHECKSIM_INPUT_PENDING = checksimInput.value; };
+    checksimInput.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runCheckSim(); } };
+    if (TAG_MGR_CHECKSIM_INPUT_PENDING) {
+      checksimInput.focus();
+      const vlen = checksimInput.value.length;
+      checksimInput.setSelectionRange(vlen, vlen);
+    }
+  }
+  if (checksimRunBtn) checksimRunBtn.onclick = runCheckSim;
+  root.querySelectorAll('[data-checksim-merge]').forEach((el) => {
+    el.onclick = async () => {
+      const dropName = el.getAttribute('data-checksim-merge');
+      const keepName = el.getAttribute('data-checksim-keep');
+      await mergeTagDirect(dropName, keepName);
+      showToast(`Merged "${dropName}" into "${keepName}"`);
+      TAG_MGR_CHECKSIM_INPUT_PENDING = '';
+      TAG_MGR_CHECKSIM_QUERY = '';
       keepTagSearch();
       render();
     };
