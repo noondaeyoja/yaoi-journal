@@ -1102,7 +1102,24 @@ async function applyMetaSnapshot(data) {
   }
   if (Array.isArray(data.customPersonalityWords)) {
     const before = CUSTOM_PERSONALITY_WORDS.size;
-    const merged = new Set([...CUSTOM_PERSONALITY_WORDS, ...data.customPersonalityWords]);
+    // #476: her catch -- this used to be a plain Set union, which is
+    // case-SENSITIVE. Two devices that happened to type/pick the same word
+    // with different casing (or synced before this word pool existed) ended
+    // up with both "Jealous" and "jealous" stuck in the pool forever, both
+    // showing as separate, selectable options in the Personality dropdown --
+    // even though Manage Tags only ever showed one, since allTagCounts()
+    // naturally collapses by whatever's actually on entries. Dedupe
+    // case-insensitively here too, same rule addCustomPersonalityWord (above)
+    // already uses, preferring whichever casing is already local over the
+    // incoming one so this doesn't flip-flop on every sync.
+    const seenLower = new Set(Array.from(CUSTOM_PERSONALITY_WORDS).map((w) => w.toLowerCase()));
+    const merged = new Set(CUSTOM_PERSONALITY_WORDS);
+    data.customPersonalityWords.forEach((w) => {
+      const lw = String(w).toLowerCase();
+      if (seenLower.has(lw)) return;
+      seenLower.add(lw);
+      merged.add(w);
+    });
     CUSTOM_PERSONALITY_WORDS = new Set(Array.from(merged).filter((w) => !DELETED_PERSONALITY_WORD_KEYS.has(normalizeTagKey(w))));
     if (CUSTOM_PERSONALITY_WORDS.size !== before) changed = true;
     await idbPut(STORE_META, { key: 'customPersonalityWords', value: Array.from(CUSTOM_PERSONALITY_WORDS) });
@@ -3601,14 +3618,16 @@ async function setSuggestionsCollapsed(collapsed) {
 // instead (not persisted -- resets to collapsed each session, same as
 // TAG_MGR_SORT/TAB).
 let TAG_MGR_SUGGESTIONS_EXPANDED = false;
-// #475: on-demand "🔎 Check a Tag for Duplicates" panel -- lets her type ANY
-// tag name (not just ones the automatic panel happened to pair up) and see
-// everything similar to it. _INPUT_PENDING is the raw box text, preserved
-// across a render the same way TAG_MGR_SEARCH_PENDING is; _QUERY is the tag
-// actually last checked (set only when she hits Enter/"Check"), which is
-// what drives the results shown below the box.
-let TAG_MGR_CHECKSIM_INPUT_PENDING = '';
-let TAG_MGR_CHECKSIM_QUERY = '';
+// #477: her follow-up -- she wants "Check a Tag for Duplicates" to scan the
+// WHOLE active tag list on demand and list every possible duplicate pair,
+// not just check one tag she types in (replacing the original #475 typed
+// single-tag lookup entirely, per her explicit choice). null = hasn't been
+// run yet this page visit; an array (possibly empty) once she's clicked
+// "Scan Active Tags for Duplicates". Deliberately ignores IGNORED_TAG_
+// SUGGESTIONS -- unlike the auto "💡 Suggestions" panel above, the whole
+// point of this one is to show her EVERY possible duplicate, including ones
+// she's dismissed from that panel before.
+let TAG_MGR_DUPSCAN_RESULTS = null;
 // Homepage shelf rows (Currently Reading, Completed, etc. — see homeSectionHtml())
 // each remember their own collapsed/expanded state here, keyed by row id, so
 // a section she's collapsed stays collapsed across visits/devices instead of
@@ -4474,6 +4493,71 @@ async function runPersonalitySectionSyncOnce() {
     await idbPut(STORE_META, { key: 'personalitySectionSyncDone', value: true });
   } catch (err) {
     console.error('Personality section sync migration failed:', err);
+  }
+}
+
+// #476: her catch -- "jealous shows up 2x in the [Personality] dropdown but
+// Manage Tags only shows it once." Root cause: the Firestore meta merge
+// above (customPersonalityWords) used to be a plain, case-SENSITIVE Set
+// union (fixed above, this turn), so "Jealous" and "jealous" -- picked on
+// different entries, likely from different devices/sessions over time --
+// both got stuck in CUSTOM_PERSONALITY_WORDS permanently. pruneUnusedCustom-
+// PersonalityWords() couldn't catch this either: it checks usage by
+// normalizeTagKey, which collapses "Jealous"/"jealous" to the same key, so
+// as long as EITHER casing was picked anywhere it considered BOTH "in use"
+// forever. One-time cleanup: for every case-duplicate group in the pool,
+// if only one casing is actually a real, visible tag (allTagCounts() > 0)
+// pick that one as canonical and fold the other's picks into it everywhere
+// it's used. If MORE than one casing is independently real (e.g. she had
+// "Facial Hair" on one entry and "facial hair" on another -- both genuinely
+// hers, not a ghost), that's an actual merge decision, not a casing
+// accident -- leave it alone rather than guess, and let her resolve it
+// deliberately with the new "Check a Tag for Duplicates" panel or a tag's
+// own 🔀 merge button.
+async function runPersonalityCaseDedupeOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'personalityCaseDedupeDone');
+    if (done && done.value) return;
+    const counts = allTagCounts();
+    const byLower = {};
+    Array.from(CUSTOM_PERSONALITY_WORDS).forEach((w) => {
+      (byLower[w.toLowerCase()] = byLower[w.toLowerCase()] || []).push(w);
+    });
+    const ambiguous = [];
+    let foldedGroups = 0;
+    for (const variants of Object.values(byLower)) {
+      if (variants.length < 2) continue;
+      const ranked = variants.map((w) => ({ w, count: counts[w] || 0 })).sort((a, b) => b.count - a.count);
+      if (ranked.filter((r) => r.count > 0).length > 1) { ambiguous.push(variants); continue; }
+      const canonical = ranked[0].w;
+      const staleWords = variants.filter((w) => w !== canonical);
+      for (const staleWord of staleWords) {
+        for (const e of ALL_ENTRIES) {
+          let changed = false;
+          ['uke', 'semi'].forEach((who) => {
+            if (!e[who]) return;
+            const arr = toPickArray(e[who].customPersonality);
+            if (arr.includes(staleWord)) {
+              e[who].customPersonality = Array.from(new Set(arr.map((x) => (x === staleWord ? canonical : x))));
+              changed = true;
+            }
+          });
+          if (changed) { syncPersonalityTags(e); await saveEntry(e); }
+        }
+        CUSTOM_PERSONALITY_WORDS.delete(staleWord);
+      }
+      foldedGroups++;
+    }
+    if (foldedGroups) {
+      await persistPersonalityWordState();
+      console.log(`Personality case-dedupe: folded ${foldedGroups} case-duplicate word(s) in the picker's pool.`);
+    }
+    if (ambiguous.length) {
+      console.log('Personality case-dedupe: left these for manual merge (more than one casing has real tag data):', ambiguous);
+    }
+    await idbPut(STORE_META, { key: 'personalityCaseDedupeDone', value: true });
+  } catch (err) {
+    console.error('Personality case-dedupe migration failed:', err);
   }
 }
 
@@ -6219,7 +6303,13 @@ function tagHideSuggestions(activeNames, counts) {
     .slice(0, 6)
     .map((t) => ({ type: 'hide', tag: t, count: counts[t], sig: 'hide:' + normalizeTagKey(t) }));
 }
-function tagMergeSuggestions(activeNames, counts) {
+// #477: ignoreDismissed lets the "Scan Active Tags for Duplicates" button
+// (TAG_MGR_DUPSCAN_RESULTS) reuse this same pair-finding logic but show
+// EVERY possible duplicate, including pairs dismissed from the automatic
+// "💡 Suggestions" panel before -- the whole point of that scan is a
+// from-scratch look at the full active list, not a filtered one.
+function tagMergeSuggestions(activeNames, counts, opts) {
+  const ignoreDismissed = !!(opts && opts.ignoreDismissed);
   const seen = new Set();
   const out = [];
   for (const a of activeNames) {
@@ -6228,7 +6318,7 @@ function tagMergeSuggestions(activeNames, counts) {
       const sigKey = [normalizeTagKey(a), normalizeTagKey(b)].sort().join('|');
       if (seen.has(sigKey)) continue;
       seen.add(sigKey);
-      if (IGNORED_TAG_SUGGESTIONS.has('merge:' + sigKey)) continue;
+      if (!ignoreDismissed && IGNORED_TAG_SUGGESTIONS.has('merge:' + sigKey)) continue;
       out.push({ type: 'merge', tagA: a, tagB: b, sig: 'merge:' + sigKey, combinedCount: (counts[a] || 0) + (counts[b] || 0) });
     }
   }
@@ -6517,33 +6607,29 @@ function renderTagManager() {
         </div>` : ''}
     </div>` : '';
 
-  // #475: her request -- an on-demand way to pull up similar/duplicate tags
-  // for ANY tag, not just ones the automatic panel above happened to pair up
-  // (that one only ever shows pairs where BOTH sides are active tags; this
-  // also catches it if she just wants to sanity-check a tag before using it
-  // again). Only offered on the Active tab, same scope as Suggestions.
-  const checksimQuery = TAG_MGR_CHECKSIM_QUERY.trim();
-  const checksimExactTag = checksimQuery ? activeNames.find((t) => normalizeTagKey(t) === normalizeTagKey(checksimQuery)) : null;
-  const checksimResults = checksimQuery ? findSimilarTags(checksimQuery).filter((t) => activeNames.includes(t) && t !== checksimExactTag) : [];
-  const checksimHtml = TAG_MGR_TAB === 'active' ? `
+  // #477: her follow-up -- replaces the original #475 typed single-tag
+  // lookup entirely. A plain button that scans every active tag for
+  // possible duplicates on demand, same pair-finding logic as the automatic
+  // "💡 Suggestions" panel above but ignoring IGNORED_TAG_SUGGESTIONS, so it
+  // shows literally everything it can find, dismissed-before pairs
+  // included. TAG_MGR_DUPSCAN_RESULTS stays null (box not shown yet) until
+  // she clicks the button; only offered on the Active tab, same scope as
+  // Suggestions.
+  const dupscanHtml = TAG_MGR_TAB === 'active' ? `
     <div class="panel">
-      <div class="panel-title" style="margin:0 0 8px;">🔎 Check a Tag for Duplicates</div>
-      <div style="color:var(--text-dim);font-size:12px;margin-bottom:8px;">Type a tag to see other tags that look like the same idea -- typos, plural forms, reordered words.</div>
-      <div style="display:flex;gap:8px;${checksimQuery ? 'margin-bottom:10px;' : ''}">
-        <div class="search-bar" style="flex:1;margin-bottom:0;">
-          <span>🔍</span>
-          <input type="search" id="tagmgr-checksim-input" list="tagmgr-checksim-datalist" placeholder="Type a tag name..." value="${escapeHtml(TAG_MGR_CHECKSIM_INPUT_PENDING)}">
-        </div>
-        <button class="ref-btn" data-checksim-run="1">Check</button>
-      </div>
-      <datalist id="tagmgr-checksim-datalist">${activeNames.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('')}</datalist>
-      ${checksimQuery ? (checksimResults.length ? checksimResults.map((t) => `
-        <div class="tag-suggestion-row">
-          <div>${escapeHtml(capTag(t))} <span style="color:var(--text-dim);">(${counts[t]} entr${counts[t] === 1 ? 'y' : 'ies'})</span></div>
-          <div class="tag-suggestion-actions">
-            ${checksimExactTag ? `<button class="ref-btn" data-checksim-merge="${escapeHtml(t)}" data-checksim-keep="${escapeHtml(checksimExactTag)}">Merge into "${escapeHtml(checksimExactTag)}"</button>` : ''}
-          </div>
-        </div>`).join('') : `<div style="color:var(--text-dim);font-size:12px;">No similar tags found${checksimExactTag ? '' : ` -- and "${escapeHtml(checksimQuery)}" isn't a tag you're using yet`}.</div>`) : ''}
+      <div class="panel-title" style="margin:0 0 8px;">🔎 Check for Duplicate Tags</div>
+      <div style="color:var(--text-dim);font-size:12px;margin-bottom:8px;">Scans every active tag for possible duplicates -- typos, plural forms, reordered words -- including any you've dismissed from Suggestions above before.</div>
+      <button class="ref-btn" data-dupscan-run="1">🔍 Scan Active Tags for Duplicates</button>
+      ${TAG_MGR_DUPSCAN_RESULTS ? (TAG_MGR_DUPSCAN_RESULTS.length ? `
+      <div style="margin-top:10px;">
+        ${TAG_MGR_DUPSCAN_RESULTS.map((s) => `
+          <div class="tag-suggestion-row">
+            <div>Merge <strong>${escapeHtml(s.tagB)}</strong> into <strong>${escapeHtml(s.tagA)}</strong>?</div>
+            <div class="tag-suggestion-actions">
+              <button class="ref-btn" data-dupscan-merge-a="${escapeHtml(s.tagA)}" data-dupscan-merge-b="${escapeHtml(s.tagB)}">Merge</button>
+            </div>
+          </div>`).join('')}
+      </div>` : `<div style="color:var(--text-dim);font-size:12px;margin-top:10px;">No possible duplicates found in your active tags.</div>`) : ''}
     </div>` : '';
 
   const rows = TAG_MGR_TAB === 'active'
@@ -6600,7 +6686,7 @@ function renderTagManager() {
       </div>
       ${tagsKindSwitchHtml()}
       ${suggestionsHtml}
-      ${checksimHtml}
+      ${dupscanHtml}
       ${tabsHtml}
       ${TAG_MGR_TAB === 'manage' ? renderTagManageBuckets() : `
       <div id="tagmgr-list">${rows || `<div class="empty-state">${TAG_MGR_TAB === 'hidden' ? 'No hidden tags.' : 'No tags yet.'}</div>`}</div>
@@ -11111,8 +11197,29 @@ function mergeEntryData(target, source) {
     target[k].notes = mergeText(target[k].notes, s.notes);
   });
 
-  target.tags = Array.from(new Set([...(target.tags || []), ...(source.tags || [])]));
-  target.customTags = Array.from(new Set([...(target.customTags || []), ...(source.customTags || [])]));
+  // #476: her catch -- "I don't want to run into this casing issue again."
+  // This used to be a plain case-SENSITIVE Set union: merging two duplicate
+  // entries where one had "Jealous" and the other "jealous" left BOTH
+  // sitting on the combined entry as separate tags -- the same underlying
+  // bug as the Personality word-pool sync fixed elsewhere this session, but
+  // via a completely different path (merging duplicate entries together,
+  // not multi-device sync). Fixed the same way the existing "+ Add Tag" box
+  // already handles this (see its onkeydown handler): look for a
+  // case-insensitive match among the target's current tags/customTags AND
+  // every tag used anywhere else in the journal, reuse that exact casing if
+  // found, and skip adding it again if the target already has it under any
+  // casing.
+  {
+    const allGlobalTags = Object.keys(allTagCounts());
+    const addCanonical = (list, val) => {
+      const existing = [...(target.tags || []), ...(target.customTags || [])];
+      if (existing.some((t) => t.toLowerCase() === val.toLowerCase())) return list;
+      const canonical = [...existing, ...allGlobalTags].find((t) => t.toLowerCase() === val.toLowerCase());
+      return [...list, canonical || val];
+    };
+    (source.tags || []).forEach((t) => { target.tags = addCanonical(target.tags || [], t); });
+    (source.customTags || []).forEach((t) => { target.customTags = addCanonical(target.customTags || [], t); });
+  }
   // #442: regular (non-system) playlist/award membership lives in e.collections
   // -- a plain array of collection ids, same field used for both kinds (see
   // collectionMembers/entryCollections) -- and this merge never touched it at
@@ -13648,39 +13755,28 @@ function attachRootHandlers() {
     keepTagSearch();
     render();
   };
-  // #475: "🔎 Check a Tag for Duplicates" panel -- runs only on Enter/"Check"
-  // (not live per-keystroke like the main tagmgr-search box above) since it
-  // triggers a full render, and re-rendering on every keystroke would keep
-  // yanking focus out of the box the same way the bug she just had fixed
-  // (#474, the Personality dropdown scroll jump) was caused by renders
-  // stomping on in-progress UI state.
-  const checksimInput = root.querySelector('#tagmgr-checksim-input');
-  const checksimRunBtn = root.querySelector('[data-checksim-run]');
-  const runCheckSim = () => {
-    if (!checksimInput) return;
-    TAG_MGR_CHECKSIM_INPUT_PENDING = checksimInput.value;
-    TAG_MGR_CHECKSIM_QUERY = checksimInput.value;
+  // #477: "🔎 Check for Duplicate Tags" -- a full active-tag-list scan on
+  // demand, replacing the original #475 typed single-tag lookup per her
+  // explicit request.
+  const dupscanRunBtn = root.querySelector('[data-dupscan-run]');
+  if (dupscanRunBtn) dupscanRunBtn.onclick = () => {
+    const counts = allTagCounts();
+    const activeNames = Object.keys(counts).filter((t) => !isHiddenTag(t));
+    TAG_MGR_DUPSCAN_RESULTS = tagMergeSuggestions(activeNames, counts, { ignoreDismissed: true });
     keepTagSearch();
     render();
   };
-  if (checksimInput) {
-    checksimInput.oninput = () => { TAG_MGR_CHECKSIM_INPUT_PENDING = checksimInput.value; };
-    checksimInput.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runCheckSim(); } };
-    if (TAG_MGR_CHECKSIM_INPUT_PENDING) {
-      checksimInput.focus();
-      const vlen = checksimInput.value.length;
-      checksimInput.setSelectionRange(vlen, vlen);
-    }
-  }
-  if (checksimRunBtn) checksimRunBtn.onclick = runCheckSim;
-  root.querySelectorAll('[data-checksim-merge]').forEach((el) => {
+  root.querySelectorAll('[data-dupscan-merge-a]').forEach((el) => {
     el.onclick = async () => {
-      const dropName = el.getAttribute('data-checksim-merge');
-      const keepName = el.getAttribute('data-checksim-keep');
+      const keepName = el.getAttribute('data-dupscan-merge-a');
+      const dropName = el.getAttribute('data-dupscan-merge-b');
       await mergeTagDirect(dropName, keepName);
       showToast(`Merged "${dropName}" into "${keepName}"`);
-      TAG_MGR_CHECKSIM_INPUT_PENDING = '';
-      TAG_MGR_CHECKSIM_QUERY = '';
+      // Re-scan so the list reflects reality (merged pair gone, counts
+      // updated) rather than just stripping the one row and going stale.
+      const counts = allTagCounts();
+      const activeNames = Object.keys(counts).filter((t) => !isHiddenTag(t));
+      TAG_MGR_DUPSCAN_RESULTS = tagMergeSuggestions(activeNames, counts, { ignoreDismissed: true });
       keepTagSearch();
       render();
     };
@@ -14828,6 +14924,7 @@ async function boot() {
         runCoupleToPersonalityMigrationOnce();
         runTagCaseDedupeOnce();
         runPersonalitySectionSyncOnce();
+        runPersonalityCaseDedupeOnce();
       }
       render();
       // A genuinely brand-new account (no entries/reactions/H images ever
