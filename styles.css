@@ -1227,7 +1227,10 @@ display: flex; align-items: center; justify-content: center;
 .modal-nav-prev { left: 8px; }
 .modal-nav-next { right: 8px; }
 .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
-.btn-primary { flex: 1; background: linear-gradient(135deg, var(--purple), var(--pink)); color: #ffffff; border: none; border-radius: 0; padding: 11px; font-weight: 700; font-size: 14px; }
+/* #478: her request -- solid maroon instead of the teal->maroon gradient,
+   for every primary/confirm button app-wide (Add, Save, Create, Confirm,
+   Done, etc. all share this one class). */
+.btn-primary { flex: 1; background: var(--darkred); color: #ffffff; border: none; border-radius: 0; padding: 11px; font-weight: 700; font-size: 14px; }
 .btn-ghost { flex: 1; background: transparent; border: 1px solid var(--border); color: var(--text-dim); border-radius: 0; padding: 11px; font-size: 14px; }
 
 .match-preview { display: flex; gap: 12px; background: var(--card-2); border: 1px solid var(--border); border-radius: 0; padding: 10px; margin-bottom: 10px; }
