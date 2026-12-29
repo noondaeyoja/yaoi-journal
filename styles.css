@@ -914,6 +914,15 @@ background: var(--card-2); border-radius: 0; padding: 10px; min-height: 20px;
 .tag-chip.readonly.custom:hover { background: var(--teal); color: var(--text-on-header); border-color: var(--teal); }
 .add-tag-chip { background: var(--yellow-soft); color: var(--text); border: 2px dashed var(--border); border-radius: 0; padding: 4px 10px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; white-space: nowrap; }
 .add-tag-chip:hover { background: var(--yellow); }
+/* #478: her follow-up -- the "Tags" header's dedicated row of currently-
+   selected tags, shown between the header and the search box while the
+   add-tag dropdown is open. Reuses .tag-chip's existing teal pill look
+   (same as the reference screenshot's selected-tag chips) but wraps them
+   inline in a row instead of each one stretching full-width the way
+   .tag-section-tags .tag-chip does elsewhere. */
+.tag-selected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tag-selected-chips .tag-chip { width: auto; }
+.tag-selected-chips .tag-chip:hover { opacity: .8; }
 
 /* #373: Stats container rows -- pink label + content, matching Tags container aesthetic */
 .stats-rows { display: flex; flex-direction: column; gap: 10px; }

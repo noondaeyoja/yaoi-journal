@@ -310,6 +310,26 @@ function isEditingTextField() {
   if (!ae) return false;
   return ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA';
 }
+// #478: her catch -- "clicking a tag sometimes just doesn't register." Root
+// cause: a background render (Firestore echo of her OWN just-saved click,
+// most often -- saveEntry() pushes to Firestore, which then fires this same
+// device's own onSnapshot listener back a moment later) called render()
+// unconditionally whenever nothing was isEditingTextField(), rebuilding the
+// ENTIRE page from scratch, tag/Personality pool included. Clicking a pool
+// chip doesn't focus a text field, so isEditingTextField() never caught
+// this case the way it already does for Notes/tag-typing. If that rebuild
+// landed between her mousedown and mouseup on the NEXT chip she was
+// clicking, the chip she moused down on no longer existed by the time she
+// released -- no click event fires on anything, so nothing happens. Most
+// likely to hit exactly when quickly tagging several things in a row, which
+// matches what she described. Fixed by making a dropdown/pool being open
+// count the same as editing a text field for this purpose -- a background
+// echo can't be more than a few hundred ms stale either way, and it's far
+// better to let it wait until she's done clicking than to risk eating a
+// click.
+function shouldDeferBackgroundRender() {
+  return isEditingTextField() || OPEN_DROPDOWN_ID !== null;
+}
 // #347: the background image-hydration loops below (hydrateMissingEntryImages,
 // hydrateMissingHImages) call render() directly and repeatedly -- unlike the
 // Firestore listeners above, they aren't routed through the deferred-render
@@ -318,7 +338,7 @@ function isEditingTextField() {
 // while someone was mid-keystroke in the detail page's Notes box or typing
 // a new tag, making both fields impossible to use. Same fix, same flag.
 function renderOrDefer() {
-  if (isEditingTextField()) { RENDER_DEFERRED = true; } else { render(); }
+  if (shouldDeferBackgroundRender()) { RENDER_DEFERRED = true; } else { render(); }
 }
 document.addEventListener('focusout', () => {
   if (!RENDER_DEFERRED) return;
@@ -1351,7 +1371,7 @@ function startMetaFirestoreListener(user) {
     if (!skippedFirst) { skippedFirst = true; return; }
     if (!snap.exists) return;
     const changed = await applyMetaSnapshot(snap.data());
-    if (changed && ['reactions', 'meme', 'h', 'tags', 'tagEntries', 'home', 'collection', 'detail'].includes(STATE.view)) { if (isEditingTextField()) RENDER_DEFERRED = true; else render(); }
+    if (changed && ['reactions', 'meme', 'h', 'tags', 'tagEntries', 'home', 'collection', 'detail'].includes(STATE.view)) { if (shouldDeferBackgroundRender()) RENDER_DEFERRED = true; else render(); }
   }, (err) => console.error('Meta listener error:', err));
 }
 
@@ -2145,7 +2165,7 @@ function startFirestoreListener(user) {
         changed = true;
       }
     });
-    if (changed && ['home', 'detail', 'tagEntries', 'tags', 'database'].includes(STATE.view)) { if (isEditingTextField()) RENDER_DEFERRED = true; else render(); }
+    if (changed && ['home', 'detail', 'tagEntries', 'tags', 'database'].includes(STATE.view)) { if (shouldDeferBackgroundRender()) RENDER_DEFERRED = true; else render(); }
   }, (err) => console.error('Firestore listener error:', err));
 }
 
@@ -10170,8 +10190,14 @@ function renderLeadAttributePills(who, e) {
       const label = g.labelFn(opt);
       const on = arr.includes(value);
       flatPickItems.push({
-        label,
+        label, on,
         html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(label.toLowerCase())}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`,
+        // #478: her follow-up -- same reasoning as the Tags container's new
+        // selected-chips row: a second, obvious confirmation that a pick
+        // landed, reusing this exact same data-X-pick attribute so tapping
+        // the chip here removes it through the same existing handler as
+        // tapping its pool chip would.
+        chipHtml: `<span class="tag-chip" data-${g.dataAttr}="${who}:${escapeHtml(value)}" title="Tap to remove">${escapeHtml(label)} ✕</span>`,
       });
     });
   });
@@ -10179,8 +10205,9 @@ function renderLeadAttributePills(who, e) {
     const on = customArr.includes(w);
     const label = capTag(w);
     flatPickItems.push({
-      label,
+      label, on,
       html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(label)}</span>`,
+      chipHtml: `<span class="tag-chip" data-custompers-pick="${who}:${escapeHtml(w)}" title="Tap to remove">${escapeHtml(label)} ✕</span>`,
     });
   });
   const byInnerPick = {};
@@ -10206,9 +10233,16 @@ function renderLeadAttributePills(who, e) {
   // dd-wrap positioning context up to the outer row (lead-attr-pills) means
   // the panel's left:0/right:0 (set below, .lead-attr-add-wrap .dd-panel)
   // resolve against that full-width row instead of the narrower toggle.
+  // #478: her follow-up -- same "selected" chip row as the Tags container,
+  // between the toggle/header and the search box, while the panel is open.
+  const selectedPersonalityChipsHtml = isAddOpen ? (() => {
+    const onItems = flatPickItems.filter((i) => i.on);
+    return onItems.length ? `<div class="tag-selected-chips">${onItems.map((i) => i.chipHtml).join('')}</div>` : '';
+  })() : '';
   const addToggleHtml = `<span class="lead-attr-add-wrap">
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(addKey)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? `<div class="dd-panel">
+        ${selectedPersonalityChipsHtml}
         <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Search or type a new word and press Enter..." autocomplete="off"></div>
         <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}</div>
       </div>` : ''}
@@ -10451,6 +10485,18 @@ function renderTagChipsInline(e) {
     .filter((item) => sectionForTag(item.t) !== 'Personality')
     .sort((a, b) => a.t.localeCompare(b.t));
   const isAddOpen = OPEN_DROPDOWN_ID === TAG_ADD_ALL_KEY;
+  // #478: her follow-up -- brings back a dedicated "selected" chip row
+  // (originally dropped per #456 below, when the pool's own active/
+  // inactive pill coloring was thought to be enough confirmation on its
+  // own) sitting between the "Tags" header and the search box, each one
+  // tappable to remove -- reusing data-toggle-detail-tag as-is, since
+  // toggling an already-applied tag through that handler already removes
+  // it. Only shown while the dropdown is open (closed state already has its
+  // own "final resting" hyperlink line below, so this would just duplicate
+  // it); her point was to give an obvious second confirmation that a click
+  // on a pool chip actually landed, right where she's still looking.
+  const selectedChipsHtml = isAddOpen && all.length ? `<div class="tag-selected-chips">${all.map(({ t }) => `
+      <span class="tag-chip" data-toggle-detail-tag="${escapeHtml(t)}" title="Tap to remove">${escapeHtml(capTag(t))} ✕</span>`).join('')}</div>` : '';
   // #451: styled like an actual search bar now (not a solid pink "+ Add
   // Tag" block) per her follow-up, so it reads as something to click into
   // and start typing right away -- same white/bordered look as the real
@@ -10463,7 +10509,7 @@ function renderTagChipsInline(e) {
   // adding tags".
   const addRow = `<div class="tag-section-row dd-wrap">
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(TAG_ADD_ALL_KEY)}">🔍 Search or add a tag…</button>
-      ${isAddOpen ? renderTagAddPanelForSection(e, null) : ''}
+      ${isAddOpen ? renderTagAddPanelForSection(e, null, selectedChipsHtml) : ''}
     </div>`;
   // #456: her follow-up feedback -- while the add-tag dropdown is open, the
   // pool below already shows every tag as a pill (teal/filled = applied,
@@ -10488,9 +10534,10 @@ function renderTagChipsInline(e) {
 // -- see the new-tag-input-inline handler's comment -- so it shows up
 // flagged in Manage Sections' "Unassigned" bucket for her to sort into a
 // real section whenever she gets to it.
-function renderTagAddPanelForSection(e, sec) {
+function renderTagAddPanelForSection(e, sec, selectedChipsHtml) {
   return `
     <div class="dd-panel">
+      ${selectedChipsHtml || ''}
       <div class="tag-picker-box">
         <input type="text" id="new-tag-input-inline" class="tag-picker-input" placeholder="Type a tag and press Enter..." autocomplete="off">
       </div>
@@ -13983,6 +14030,11 @@ document.addEventListener('click', async (ev) => {
     if (wasOpening && key === TAG_ADD_ALL_KEY) TAG_ADD_AUTOFOCUS = true;
     // #472: same treatment for the homepage Tags filter dropdown's search box.
     if (wasOpening && key === 'home-tags') HOME_TAG_FILTER_AUTOFOCUS = true;
+    // #478: a background render deferred while this (or some other)
+    // dropdown was open is moot now that one is about to render anyway --
+    // clear the flag so a later unrelated text-field blur doesn't fire a
+    // redundant extra render for a change this one already picked up.
+    RENDER_DEFERRED = false;
     render();
     return;
   }
@@ -13999,6 +14051,7 @@ document.addEventListener('click', async (ev) => {
     const ownToggle = wrap && wrap.querySelector('[data-dd-toggle]');
     if (ownToggle && ownToggle.getAttribute('data-dd-close-on-pick') === '1') {
       OPEN_DROPDOWN_ID = null;
+      RENDER_DEFERRED = false; // #478: see note above
       render();
       return;
     }
@@ -14006,6 +14059,7 @@ document.addEventListener('click', async (ev) => {
   // Click anywhere outside the open dropdown's own box closes it.
   if (OPEN_DROPDOWN_ID && !t.closest('.dd-wrap')) {
     OPEN_DROPDOWN_ID = null;
+    RENDER_DEFERRED = false; // #478: see note above
     render();
     return;
   }
