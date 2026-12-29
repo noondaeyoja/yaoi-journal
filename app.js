@@ -285,6 +285,17 @@ let TAG_EDIT_MODE = false;
 // 'lead:<who>:<field>', 'tag:<section>'.
 let OPEN_DROPDOWN_ID = null;
 let TAG_ADD_AUTOFOCUS = false;  // one-shot: only steal focus into the tag input when the panel was just opened or a tag was just typed -- NOT on every background re-render (that was fighting clicks on tag-pool chips via scroll/refocus)         // whether the Tags panel is showing its editable (toggle/add/save) UI
+// #479: the "+ Add Tag" pool no longer sits visible at rest -- it only
+// appears as filtered suggestions while she's actively typing (see
+// renderTagAddPanelForSection/applyTagPoolFilter). Picking a suggestion by
+// click still calls the normal render(), which would otherwise wipe the
+// input back to empty and re-hide the pool on every single pick -- exactly
+// the "clicking several in a row" case her #478 bug report was about.
+// Carrying the in-progress query across renders here (restored + re-
+// filtered the moment the fresh input exists, see its wiring below) means
+// a chain of clicks keeps the same narrowed list up instead of making her
+// retype the search after every tag she adds.
+let TAG_ADD_QUERY = '';
 // #472: same one-shot autofocus idea as TAG_ADD_AUTOFOCUS, for the homepage
 // Tags filter dropdown's search box (home-tag-filter-search) -- she asked
 // for every tag search bar to behave like the entry-detail one already does.
@@ -10485,18 +10496,14 @@ function renderTagChipsInline(e) {
     .filter((item) => sectionForTag(item.t) !== 'Personality')
     .sort((a, b) => a.t.localeCompare(b.t));
   const isAddOpen = OPEN_DROPDOWN_ID === TAG_ADD_ALL_KEY;
-  // #478: her follow-up -- brings back a dedicated "selected" chip row
-  // (originally dropped per #456 below, when the pool's own active/
-  // inactive pill coloring was thought to be enough confirmation on its
-  // own) sitting between the "Tags" header and the search box, each one
-  // tappable to remove -- reusing data-toggle-detail-tag as-is, since
-  // toggling an already-applied tag through that handler already removes
-  // it. Only shown while the dropdown is open (closed state already has its
-  // own "final resting" hyperlink line below, so this would just duplicate
-  // it); her point was to give an obvious second confirmation that a click
-  // on a pool chip actually landed, right where she's still looking.
-  const selectedChipsHtml = isAddOpen && all.length ? `<div class="tag-selected-chips">${all.map(({ t }) => `
-      <span class="tag-chip" data-toggle-detail-tag="${escapeHtml(t)}" title="Tap to remove">${escapeHtml(capTag(t))} ✕</span>`).join('')}</div>` : '';
+  // #479: her final word on this -- scrap the chip row from #478 entirely.
+  // Order top to bottom, every time (open or closed): header (outside this
+  // function) -> this same plain dot-separated hyperlink line of applied
+  // tags (always visible now, not just when closed) -> the search/add bar
+  // at the very bottom. No standing pool of every tag underneath anymore --
+  // see renderTagAddPanelForSection for what replaces it.
+  const links = all.map(({ t }) => `<span class="tag-hyperlink" data-tagmgr-view="${escapeHtml(t)}">${escapeHtml(capTag(t))}</span>`).join(' · ');
+  const flatRow = `<div class="tag-hyperlink-row">${links || '<span style="color:var(--text-dim);font-size:12.5px;">No tags yet.</span>'}</div>`;
   // #451: styled like an actual search bar now (not a solid pink "+ Add
   // Tag" block) per her follow-up, so it reads as something to click into
   // and start typing right away -- same white/bordered look as the real
@@ -10508,21 +10515,9 @@ function renderTagChipsInline(e) {
   // typing, matching "when the user clicks in that space they can start
   // adding tags".
   const addRow = `<div class="tag-section-row dd-wrap">
-      <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(TAG_ADD_ALL_KEY)}">🔍 Search or add a tag…</button>
-      ${isAddOpen ? renderTagAddPanelForSection(e, null, selectedChipsHtml) : ''}
+      ${isAddOpen ? renderTagAddPanelForSection(e, null) : `<button type="button" class="tag-add-search-toggle" data-dd-toggle="${escapeHtml(TAG_ADD_ALL_KEY)}">🔍 Search or add a tag…</button>`}
     </div>`;
-  // #456: her follow-up feedback -- while the add-tag dropdown is open, the
-  // pool below already shows every tag as a pill (teal/filled = applied,
-  // white/outline = not -- #detail-tag-pool .tag-pool-chip.active), so no
-  // separate applied-chip row is needed here. Once it's closed, applied
-  // tags settle into a plain dot-separated line of teal hyperlink text
-  // (reusing the Manage Tags "view entries with this tag" navigation --
-  // [data-tagmgr-view], wired globally in attachRootHandlers) instead of
-  // pill chips -- her reference look for the "final" resting display.
-  if (isAddOpen) return addRow;
-  const links = all.map(({ t }) => `<span class="tag-hyperlink" data-tagmgr-view="${escapeHtml(t)}">${escapeHtml(capTag(t))}</span>`).join(' · ');
-  const flatRow = `<div class="tag-hyperlink-row">${links || '<span style="color:var(--text-dim);font-size:12.5px;">No tags yet.</span>'}</div>`;
-  return addRow + flatRow;
+  return flatRow + addRow;
 }
 
 // #369/#449: the "+ Add Tag" panel -- `sec` null (the only way this is
@@ -10534,14 +10529,19 @@ function renderTagChipsInline(e) {
 // -- see the new-tag-input-inline handler's comment -- so it shows up
 // flagged in Manage Sections' "Unassigned" bucket for her to sort into a
 // real section whenever she gets to it.
-function renderTagAddPanelForSection(e, sec, selectedChipsHtml) {
+// #479: her final word -- no more standing pool of every tag sitting under
+// the search bar at rest; the pool now only ever appears as filtered
+// SUGGESTIONS once she's actually typed something (narrowing as she types,
+// same section-grouped chips as before, just hidden at zero characters --
+// see the new-tag-input-inline oninput handler, which toggles this div's
+// visibility alongside its existing per-chip filtering).
+function renderTagAddPanelForSection(e, sec) {
   return `
     <div class="dd-panel">
-      ${selectedChipsHtml || ''}
       <div class="tag-picker-box">
         <input type="text" id="new-tag-input-inline" class="tag-picker-input" placeholder="Type a tag and press Enter..." autocomplete="off">
       </div>
-      <div class="tag-pool" id="detail-tag-pool">
+      <div class="tag-pool" id="detail-tag-pool" style="display:none;">
         ${renderDetailTagPool(e, sec) || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No tags yet.</div>'}
       </div>
     </div>`;
@@ -12913,37 +12913,50 @@ function attachRootHandlers() {
   // it should only fire after she's already typing; see the Enter-key
   // handler below, which still sets it after a tag is added so she can
   // chain-add another without re-tapping the box).
+  // #479: shared by the live oninput filter below and by the restore-after-
+  // render step right after it, so a chain of picks keeps narrowing the
+  // same query instead of each render snapping the pool back to hidden.
+  const applyTagPoolFilter = (q) => {
+    const poolWrap = root.querySelector('#detail-tag-pool');
+    if (poolWrap) poolWrap.style.display = q ? '' : 'none';
+    // #452: chips are now wrapped in a per-section .tag-pool-section div
+    // (with the plain-text category divider as its first child) rather
+    // than sitting loose in #detail-tag-pool -- hide a whole section
+    // (divider included) once none of its chips match the search, so she
+    // never sees an empty "KINK" label with nothing matching underneath.
+    root.querySelectorAll('#detail-tag-pool .tag-pool-section').forEach((sectionEl) => {
+      let anyVisible = false;
+      sectionEl.querySelectorAll('.tag-pool-chip').forEach((chip) => {
+        const match = chip.getAttribute('data-toggle-detail-tag').toLowerCase().includes(q);
+        chip.style.display = match ? '' : 'none';
+        if (match) anyVisible = true;
+      });
+      sectionEl.style.display = anyVisible ? '' : 'none';
+    });
+    // A caller that passed a real single `sec` (not the grouped "all
+    // tags" pool) still renders its chips loose, with no wrapper -- cover
+    // that shape too.
+    root.querySelectorAll('#detail-tag-pool > .tag-pool-chip').forEach((chip) => {
+      chip.style.display = chip.getAttribute('data-toggle-detail-tag').toLowerCase().includes(q) ? '' : 'none';
+    });
+  };
   const newTagInputInline = root.querySelector('#new-tag-input-inline');
   if (newTagInputInline) {
     if (TAG_ADD_AUTOFOCUS) { newTagInputInline.focus(); TAG_ADD_AUTOFOCUS = false; }
+    // #479: restore an in-progress search across the render a tag-pick
+    // triggers -- without this, clicking one suggestion would wipe the
+    // input and re-hide the pool, forcing her to retype the query before
+    // she could pick the next one.
+    if (TAG_ADD_QUERY) { newTagInputInline.value = TAG_ADD_QUERY; applyTagPoolFilter(TAG_ADD_QUERY.toLowerCase()); }
     newTagInputInline.oninput = () => {
-      const q = newTagInputInline.value.toLowerCase();
-      // #452: chips are now wrapped in a per-section .tag-pool-section div
-      // (with the plain-text category divider as its first child) rather
-      // than sitting loose in #detail-tag-pool -- hide a whole section
-      // (divider included) once none of its chips match the search, so she
-      // never sees an empty "KINK" label with nothing matching underneath.
-      root.querySelectorAll('#detail-tag-pool .tag-pool-section').forEach((sectionEl) => {
-        let anyVisible = false;
-        sectionEl.querySelectorAll('.tag-pool-chip').forEach((chip) => {
-          const match = chip.getAttribute('data-toggle-detail-tag').toLowerCase().includes(q);
-          chip.style.display = match ? '' : 'none';
-          if (match) anyVisible = true;
-        });
-        sectionEl.style.display = anyVisible ? '' : 'none';
-      });
-      // A caller that passed a real single `sec` (not the grouped "all
-      // tags" pool) still renders its chips loose, with no wrapper -- cover
-      // that shape too.
-      root.querySelectorAll('#detail-tag-pool > .tag-pool-chip').forEach((chip) => {
-        chip.style.display = chip.getAttribute('data-toggle-detail-tag').toLowerCase().includes(q) ? '' : 'none';
-      });
+      TAG_ADD_QUERY = newTagInputInline.value;
+      applyTagPoolFilter(newTagInputInline.value.toLowerCase());
     };
     newTagInputInline.onkeydown = async (ev) => {
       if (ev.key !== 'Enter') return;
       ev.preventDefault();
       const raw = newTagInputInline.value.trim();
-      if (!raw) { OPEN_DROPDOWN_ID = null; render(); return; }
+      if (!raw) { OPEN_DROPDOWN_ID = null; TAG_ADD_QUERY = ''; render(); return; }
       {
         const _hk = normalizeTagKey(raw);
         if (USER_HIDDEN_TAG_KEYS.has(_hk) && !HIDDEN_TAG_KEYS.has(_hk) && !DELETED_TAG_KEYS.has(_hk)) {
@@ -12982,6 +12995,7 @@ function attachRootHandlers() {
       await saveEntry(e);
       showToast('Tag added');
       TAG_ADD_AUTOFOCUS = true;
+      TAG_ADD_QUERY = ''; // #479: back to a fresh empty box for the next one, pool hidden again
       render();
     };
   }
@@ -13001,6 +13015,11 @@ function attachRootHandlers() {
         showToast('Tag added');
       }
       await saveEntry(e);
+      // #479: send focus (and the still-typed query, restored above) right
+      // back into the search box after picking a suggestion, so tapping
+      // through several matches in a row doesn't require re-tapping into
+      // the box or retyping the search each time.
+      TAG_ADD_AUTOFOCUS = true;
       render();
     };
   });
@@ -14060,6 +14079,7 @@ document.addEventListener('click', async (ev) => {
   if (OPEN_DROPDOWN_ID && !t.closest('.dd-wrap')) {
     OPEN_DROPDOWN_ID = null;
     RENDER_DEFERRED = false; // #478: see note above
+    TAG_ADD_QUERY = ''; // #479: start fresh/empty+hidden-pool next time it's opened
     render();
     return;
   }
