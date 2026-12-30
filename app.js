@@ -285,16 +285,16 @@ let TAG_EDIT_MODE = false;
 // 'lead:<who>:<field>', 'tag:<section>'.
 let OPEN_DROPDOWN_ID = null;
 let TAG_ADD_AUTOFOCUS = false;  // one-shot: only steal focus into the tag input when the panel was just opened or a tag was just typed -- NOT on every background re-render (that was fighting clicks on tag-pool chips via scroll/refocus)         // whether the Tags panel is showing its editable (toggle/add/save) UI
-// #479: the "+ Add Tag" pool no longer sits visible at rest -- it only
-// appears as filtered suggestions while she's actively typing (see
-// renderTagAddPanelForSection/applyTagPoolFilter). Picking a suggestion by
-// click still calls the normal render(), which would otherwise wipe the
-// input back to empty and re-hide the pool on every single pick -- exactly
-// the "clicking several in a row" case her #478 bug report was about.
-// Carrying the in-progress query across renders here (restored + re-
-// filtered the moment the fresh input exists, see its wiring below) means
-// a chain of clicks keeps the same narrowed list up instead of making her
-// retype the search after every tag she adds.
+// #479/#480: the "+ Add Tag" pool is visible and browsable as soon as the
+// search bar opens (see renderTagAddPanelForSection), same as always --
+// typing into the search bar still narrows its chips down to matches (see
+// applyTagPoolFilter). Picking a suggestion by click calls the normal
+// render(), which would otherwise wipe the typed query back to empty on
+// every single pick -- exactly the "clicking several in a row" case her
+// #478 bug report was about. Carrying the in-progress query across renders
+// here (restored + re-filtered the moment the fresh input exists, see its
+// wiring below) means a chain of clicks keeps the same narrowed list up
+// instead of making her retype the search after every tag she adds.
 let TAG_ADD_QUERY = '';
 // #472: same one-shot autofocus idea as TAG_ADD_AUTOFOCUS, for the homepage
 // Tags filter dropdown's search box (home-tag-filter-search) -- she asked
@@ -10529,19 +10529,18 @@ function renderTagChipsInline(e) {
 // -- see the new-tag-input-inline handler's comment -- so it shows up
 // flagged in Manage Sections' "Unassigned" bucket for her to sort into a
 // real section whenever she gets to it.
-// #479: her final word -- no more standing pool of every tag sitting under
-// the search bar at rest; the pool now only ever appears as filtered
-// SUGGESTIONS once she's actually typed something (narrowing as she types,
-// same section-grouped chips as before, just hidden at zero characters --
-// see the new-tag-input-inline oninput handler, which toggles this div's
-// visibility alongside its existing per-chip filtering).
+// #480: her correction -- the pool stays visible and browsable the moment
+// the search bar is clicked/opened, same as it's always worked; #479's only
+// actual request was moving the applied-tags hyperlink line to sit above
+// the search bar (see renderTagChipsInline), not hiding this pool until she
+// types. Typing still narrows it down to matches, same as before.
 function renderTagAddPanelForSection(e, sec) {
   return `
     <div class="dd-panel">
       <div class="tag-picker-box">
         <input type="text" id="new-tag-input-inline" class="tag-picker-input" placeholder="Type a tag and press Enter..." autocomplete="off">
       </div>
-      <div class="tag-pool" id="detail-tag-pool" style="display:none;">
+      <div class="tag-pool" id="detail-tag-pool">
         ${renderDetailTagPool(e, sec) || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No tags yet.</div>'}
       </div>
     </div>`;
@@ -12913,12 +12912,13 @@ function attachRootHandlers() {
   // it should only fire after she's already typing; see the Enter-key
   // handler below, which still sets it after a tag is added so she can
   // chain-add another without re-tapping the box).
-  // #479: shared by the live oninput filter below and by the restore-after-
+  // #480: shared by the live oninput filter below and by the restore-after-
   // render step right after it, so a chain of picks keeps narrowing the
-  // same query instead of each render snapping the pool back to hidden.
+  // same query instead of each render snapping the pool's filter back to
+  // showing everything. The pool itself (#detail-tag-pool) always stays
+  // visible the moment the search bar is open -- only which chips inside it
+  // are shown/hidden depends on the query, per her correction.
   const applyTagPoolFilter = (q) => {
-    const poolWrap = root.querySelector('#detail-tag-pool');
-    if (poolWrap) poolWrap.style.display = q ? '' : 'none';
     // #452: chips are now wrapped in a per-section .tag-pool-section div
     // (with the plain-text category divider as its first child) rather
     // than sitting loose in #detail-tag-pool -- hide a whole section
@@ -12995,7 +12995,7 @@ function attachRootHandlers() {
       await saveEntry(e);
       showToast('Tag added');
       TAG_ADD_AUTOFOCUS = true;
-      TAG_ADD_QUERY = ''; // #479: back to a fresh empty box for the next one, pool hidden again
+      TAG_ADD_QUERY = ''; // #480: back to a fresh empty box (full pool) for the next one
       render();
     };
   }
@@ -14079,7 +14079,7 @@ document.addEventListener('click', async (ev) => {
   if (OPEN_DROPDOWN_ID && !t.closest('.dd-wrap')) {
     OPEN_DROPDOWN_ID = null;
     RENDER_DEFERRED = false; // #478: see note above
-    TAG_ADD_QUERY = ''; // #479: start fresh/empty+hidden-pool next time it's opened
+    TAG_ADD_QUERY = ''; // #480: start fresh/empty next time it's opened
     render();
     return;
   }
