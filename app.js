@@ -11125,48 +11125,68 @@ function renderDatabase() {
 // existing library shows up here without her having to re-save anything by
 // hand. No results render until both ends of the range are picked -- this
 // is a lookup tool, not a feed of her whole history by default.
+// #482: her follow-up -- display it the same way the homepage's own shelf
+// containers do (collapsible panel header, cover-image grid), not the
+// Database page's plain text-row list style used for things like Duplicate
+// Review. Mirrors homeSectionHtml()'s exact markup/classes (panel,
+// home-section-title/-body, home-section-chevron) so the collapse/expand
+// toggle and its persistence (HOME_COLLAPSED_SECTIONS, [data-toggle-home-
+// section] -- wired generically, not view-gated) work exactly like every
+// homepage section's. Written out separately rather than calling
+// homeSectionHtml() directly because that helper always wraps its whole
+// body in `.cover-grid` -- fine for a pure grid of covers, but this panel's
+// body also has the date-range inputs and status text sitting above the
+// grid, which would otherwise get squeezed in as grid cells themselves.
 function renderHistoryPanel() {
+  const rowId = 'row-db-history';
+  const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
+  const items = HISTORY_FROM && HISTORY_TO ? historyMatchingEntries() : [];
   return `
-      <div class="panel" style="margin-bottom:14px;">
-        <div class="panel-title">📜 History</div>
+    <div class='panel home-section-panel'>
+      <div class='panel-title-row home-section-title' data-toggle-home-section='${rowId}' style='cursor:pointer;'>
+        <div class='panel-title'><span class='home-section-chevron'>${collapsed ? '▸' : '▾'}</span> 📜 History <span style='opacity:.7;font-weight:600;'>(${items.length})</span></div>
+      </div>
+      <div class='home-section-body ${collapsed ? 'collapsed' : ''}' id='${rowId}'>
         <p style="font-size:11px;color:var(--text-dim);margin:0 0 8px;">Pick a date range to see everything you finished (Completed or Discontinued) in that window, newest first.</p>
         <div class="export-row">
           <input type="date" id="history-from-input" value="${escapeHtml(HISTORY_FROM)}" style="flex:1;">
           <input type="date" id="history-to-input" value="${escapeHtml(HISTORY_TO)}" style="flex:1;">
         </div>
-        ${HISTORY_FROM && HISTORY_TO ? renderHistoryResults() : '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Pick both a start and end date above to see your reading history for that range.</p>'}
-      </div>`;
-}
-
-function renderHistoryResults() {
-  const fromTime = new Date(HISTORY_FROM + 'T00:00:00').getTime();
-  const toTime = new Date(HISTORY_TO + 'T23:59:59.999').getTime();
-  if (isNaN(fromTime) || isNaN(toTime)) return '';
-  const items = ALL_ENTRIES
-    .filter((e) => FINISHED_SHELVES.includes(e.shelf) && e.completedAt)
-    .map((e) => ({ e, t: new Date(e.completedAt).getTime() }))
-    .filter(({ t }) => !isNaN(t) && t >= fromTime && t <= toTime)
-    .sort((a, b) => b.t - a.t);
-  if (!items.length) return '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range.</p>';
-  return `
-    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
-      <div style="font-size:11px;color:var(--text-dim);">${items.length} read${items.length === 1 ? '' : 's'} finished in this range</div>
-      ${items.map(({ e }) => renderHistoryRow(e)).join('')}
+        ${!(HISTORY_FROM && HISTORY_TO)
+          ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Pick both a start and end date above to see your reading history for that range.</p>'
+          : !items.length
+            ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range.</p>'
+            : `<div class='cover-grid' style="margin-top:10px;">${items.map(renderHistoryCoverCard).join('')}</div>`}
+      </div>
     </div>`;
 }
 
-function renderHistoryRow(e) {
+function historyMatchingEntries() {
+  const fromTime = new Date(HISTORY_FROM + 'T00:00:00').getTime();
+  const toTime = new Date(HISTORY_TO + 'T23:59:59.999').getTime();
+  if (isNaN(fromTime) || isNaN(toTime)) return [];
+  return ALL_ENTRIES
+    .filter((e) => FINISHED_SHELVES.includes(e.shelf) && e.completedAt)
+    .map((e) => ({ e, t: new Date(e.completedAt).getTime() }))
+    .filter(({ t }) => !isNaN(t) && t >= fromTime && t <= toTime)
+    .sort((a, b) => b.t - a.t)
+    .map(({ e }) => e);
+}
+
+// Same card shape as renderCoverCard() (homepage/database cover grids), with
+// one addition per her request: the date it was finished, sitting right
+// underneath the cover image itself (above the title), instead of folded
+// into a subtitle line alongside the author the way other cover cards do it.
+function renderHistoryCoverCard(e) {
   const cover = e.coverUrl
-    ? `<img src="${escapeHtml(e.coverUrl)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'cover-placeholder\\'>${themeIcon()}</div>'">`
+    ? `<img src="${escapeHtml(e.coverUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'cover-placeholder\\'>${themeIcon()}</div>'">`
     : `<div class="cover-placeholder">${themeIcon()}</div>`;
   const dateStr = new Date(e.completedAt).toLocaleDateString();
   return `
-    <div class="dup-item" data-open-entry="${escapeHtml(e.id)}" style="cursor:pointer;">
-      <div class="cover-thumb" style="width:48px;flex:0 0 48px;">${cover}</div>
-      <div class="review-card-info">
-        <strong>${escapeHtml(e.title)}</strong>
-        <div style="font-size:11px;color:var(--text-dim);">${escapeHtml(shelfLabel(e.shelf))} · ${dateStr}</div>
-      </div>
+    <div class="cover-card" data-open-entry="${escapeHtml(e.id)}">
+      <div class="cover-thumb">${cover}</div>
+      <div class="cover-sub" style="margin-top:4px;">${dateStr} · ${escapeHtml(shelfLabel(e.shelf))}</div>
+      <div class="cover-title">${escapeHtml(e.title)}</div>
     </div>`;
 }
 
