@@ -15,6 +15,14 @@ const STORE_REACTIONS = 'reactions';
 const STORE_H_IMAGES = 'hImages';
 
 const SHELVES_READING = ['Currently Reading', 'On Hold', 'Completed', 'Plan to Read', 'Discontinued'];
+// #481: the new Database > History list counts a read as "finished" (and
+// stamps/keeps entry.completedAt for it) once its Reading Status shelf is
+// either of these two -- Completed, or Discontinued (stopped partway
+// through), per her explicit choice. Every completedAt-related spot below
+// checks this list instead of the single 'Completed' string so both land in
+// History; the Completed-shelf-only "most recently finished" homepage
+// sort stays untouched -- it still means literally the Completed shelf.
+const FINISHED_SHELVES = ['Completed', 'Discontinued'];
 function shelfLabel(value) {
   // Display-only rename: 'On Hold' shows as 'Let it Cook' everywhere, but the
   // stored value stays 'On Hold' so existing entries/filters/sync don't need
@@ -668,9 +676,10 @@ async function saveEntry(entry, opts) {
   try {
     normalizeEntry(entry);
     // Track when a read was marked Completed (for most-recently-completed-first
-    // ordering). Reads already Completed with no stamp fall back to their last
-    // update time; leaving Completed clears the stamp.
-    if (entry.shelf === 'Completed') {
+    // ordering) -- #481: or Discontinued, for the new Database > History list.
+    // Reads already in one of these with no stamp fall back to their last
+    // update time; leaving both clears the stamp.
+    if (FINISHED_SHELVES.includes(entry.shelf)) {
       if (!entry.completedAt) entry.completedAt = entry.updatedAt || entry.createdAt || new Date().toISOString();
     } else if (entry.completedAt) {
       entry.completedAt = null;
@@ -4589,6 +4598,39 @@ async function runPersonalityCaseDedupeOnce() {
     await idbPut(STORE_META, { key: 'personalityCaseDedupeDone', value: true });
   } catch (err) {
     console.error('Personality case-dedupe migration failed:', err);
+  }
+}
+
+// #481: one-time migration for the new Database > History list -- her "can
+// you build this retroactively?" question. completedAt was only ever
+// stamped going forward, the moment a read's shelf was actually CHANGED to
+// Completed (or now Discontinued) through the app's own shelf picker --
+// anything already sitting on one of those shelves before that stamping
+// code existed, or that's never been touched since, has no completedAt on
+// file at all, so it would be invisible to History despite plainly
+// belonging there. saveEntry() already knows how to fill in a sensible
+// fallback (updatedAt, else createdAt) for exactly this case -- this just
+// forces that fallback to actually get written for every entry that
+// qualifies and doesn't have it yet, instead of waiting for her to happen
+// to re-save each one by hand. silent:true so this doesn't bump updatedAt
+// itself or flood the homepage Recents row with hundreds of entries all
+// "updated" in the same second.
+async function runCompletedAtBackfillOnce() {
+  try {
+    const done = await idbGet(STORE_META, 'completedAtBackfillDone');
+    if (done && done.value) return;
+    let changed = 0;
+    for (const e of ALL_ENTRIES) {
+      if (FINISHED_SHELVES.includes(e.shelf) && !e.completedAt) {
+        e.completedAt = e.updatedAt || e.createdAt || new Date().toISOString();
+        await saveEntry(e, { silent: true });
+        changed++;
+      }
+    }
+    await idbPut(STORE_META, { key: 'completedAtBackfillDone', value: true });
+    if (changed) console.log(`History backfill: stamped completedAt on ${changed} existing Completed/Discontinued read(s).`);
+  } catch (err) {
+    console.error('completedAt backfill migration failed:', err);
   }
 }
 
@@ -10994,6 +11036,7 @@ function renderDatabase() {
       </div>
     </div>
     <main>
+      ${renderHistoryPanel()}
       <div class="panel" style="margin-bottom:14px;">
         <div class="panel-title-row" data-collapsible="1" style="margin-bottom:10px;">
           <div class="panel-title" style="margin:0;">Account Information</div>
@@ -11070,6 +11113,61 @@ function renderDatabase() {
     </main>
     ${renderBottomNav('database')}
   `;
+}
+
+// #481: her request -- a new "History" container in Database mode: pick a
+// date range and pull up everything finished (Completed or Discontinued,
+// per her answer -- see FINISHED_SHELVES) in that window, newest-first.
+// Built retroactively on top of entry.completedAt, which already existed
+// for ordering the homepage's Completed shelf -- runCompletedAtBackfillOnce()
+// (run once at boot, see its own comment) stamps a sensible fallback value
+// onto every already-finished read that predates this feature, so her
+// existing library shows up here without her having to re-save anything by
+// hand. No results render until both ends of the range are picked -- this
+// is a lookup tool, not a feed of her whole history by default.
+function renderHistoryPanel() {
+  return `
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-title">📜 History</div>
+        <p style="font-size:11px;color:var(--text-dim);margin:0 0 8px;">Pick a date range to see everything you finished (Completed or Discontinued) in that window, newest first.</p>
+        <div class="export-row">
+          <input type="date" id="history-from-input" value="${escapeHtml(HISTORY_FROM)}" style="flex:1;">
+          <input type="date" id="history-to-input" value="${escapeHtml(HISTORY_TO)}" style="flex:1;">
+        </div>
+        ${HISTORY_FROM && HISTORY_TO ? renderHistoryResults() : '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Pick both a start and end date above to see your reading history for that range.</p>'}
+      </div>`;
+}
+
+function renderHistoryResults() {
+  const fromTime = new Date(HISTORY_FROM + 'T00:00:00').getTime();
+  const toTime = new Date(HISTORY_TO + 'T23:59:59.999').getTime();
+  if (isNaN(fromTime) || isNaN(toTime)) return '';
+  const items = ALL_ENTRIES
+    .filter((e) => FINISHED_SHELVES.includes(e.shelf) && e.completedAt)
+    .map((e) => ({ e, t: new Date(e.completedAt).getTime() }))
+    .filter(({ t }) => !isNaN(t) && t >= fromTime && t <= toTime)
+    .sort((a, b) => b.t - a.t);
+  if (!items.length) return '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range.</p>';
+  return `
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+      <div style="font-size:11px;color:var(--text-dim);">${items.length} read${items.length === 1 ? '' : 's'} finished in this range</div>
+      ${items.map(({ e }) => renderHistoryRow(e)).join('')}
+    </div>`;
+}
+
+function renderHistoryRow(e) {
+  const cover = e.coverUrl
+    ? `<img src="${escapeHtml(e.coverUrl)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'cover-placeholder\\'>${themeIcon()}</div>'">`
+    : `<div class="cover-placeholder">${themeIcon()}</div>`;
+  const dateStr = new Date(e.completedAt).toLocaleDateString();
+  return `
+    <div class="dup-item" data-open-entry="${escapeHtml(e.id)}" style="cursor:pointer;">
+      <div class="cover-thumb" style="width:48px;flex:0 0 48px;">${cover}</div>
+      <div class="review-card-info">
+        <strong>${escapeHtml(e.title)}</strong>
+        <div style="font-size:11px;color:var(--text-dim);">${escapeHtml(shelfLabel(e.shelf))} · ${dateStr}</div>
+      </div>
+    </div>`;
 }
 
 // Pulled out of the old ⚙️ gear-icon modal into its own always-visible panel
@@ -11373,12 +11471,24 @@ async function mergeDuplicateGroupItem(sourceId, targetId) {
   render();
 }
 
+// #482: her catch -- a TV show and a manhwa with a similar/matching title
+// were being suggested as duplicates of each other. This used to key
+// purely off the legacy e.format field (the broad Reading/Watching split),
+// but per the #330 note above, e.format itself can be stale/wrong once
+// mediaFormat exists -- changing the Format dropdown never touches e.format,
+// so two entries can share the same (stale) e.format value while actually
+// being completely different media types. mediaFormat (Manhwa/Manga/TV
+// Show/etc.) is the real source of truth now, so group by that when it's
+// set, and only fall back to the coarser book-vs-TV split (isBookFormat)
+// for older entries that predate mediaFormat entirely -- never by raw
+// e.format directly, which is exactly what let this slip through.
 function findDuplicateGroups() {
   const groups = {};
   ALL_ENTRIES.forEach((e) => {
     const key = duplicateKey(e.title);
     if (!key) return;
-    const groupKey = e.format + '::' + key;
+    const typeKey = e.mediaFormat || (isBookFormat(e) ? 'book' : 'tv');
+    const groupKey = typeKey + '::' + key;
     (groups[groupKey] = groups[groupKey] || []).push(e);
   });
   return Object.values(groups).filter((g) => g.length > 1 && !IGNORED_DUP_GROUPS.has(dupGroupSignature(g)));
@@ -12468,7 +12578,7 @@ function attachRootHandlers() {
       const e = getEntry(STATE.entryId);
       const prevShelf = e.shelf;
       e.shelf = btn.getAttribute('data-shelf-btn');
-      if (e.shelf === 'Completed' && prevShelf !== 'Completed') e.completedAt = new Date().toISOString();
+      if (FINISHED_SHELVES.includes(e.shelf) && !FINISHED_SHELVES.includes(prevShelf)) e.completedAt = new Date().toISOString();
       await saveEntry(e);
       showToast('Shelf updated');
       render();
@@ -12494,8 +12604,9 @@ function attachRootHandlers() {
       const e = getEntry(STATE.entryId);
       const prevShelf = e.shelf;
       e.shelf = el.getAttribute('data-shelf-pick');
-      // Keeps the Completed shelf's "most recently finished first" sort working.
-      if (e.shelf === 'Completed' && prevShelf !== 'Completed') e.completedAt = new Date().toISOString();
+      // Keeps the Completed shelf's "most recently finished first" sort, and
+      // the new Database > History list (#481), working.
+      if (FINISHED_SHELVES.includes(e.shelf) && !FINISHED_SHELVES.includes(prevShelf)) e.completedAt = new Date().toISOString();
       await saveEntry(e);
       showToast('Shelf updated');
       render();
@@ -13849,6 +13960,14 @@ function attachRootHandlers() {
   });
 
   // Database view
+  // #481: History panel's date-range pickers -- native <input type="date">
+  // already blurs itself once a date's picked, so no focus/typing-field
+  // protection is needed here the way text inputs elsewhere need it; just
+  // re-render with the new range every time either end changes.
+  const historyFromInput = root.querySelector('#history-from-input');
+  if (historyFromInput) historyFromInput.onchange = () => { HISTORY_FROM = historyFromInput.value; render(); };
+  const historyToInput = root.querySelector('#history-to-input');
+  if (historyToInput) historyToInput.onchange = () => { HISTORY_TO = historyToInput.value; render(); };
   const exportBtn = root.querySelector('[data-export-csv]');
   if (exportBtn) exportBtn.onclick = exportCsv;
   const importBtn = root.querySelector('[data-import-csv]');
@@ -14515,6 +14634,12 @@ function cancelBulkMatchSweep() {
 // pushed one up. This walks every entry/reaction, uploads anything still
 // local-only, and saves the resulting id so it finally syncs.
 const IMAGE_BACKFILL = { running: false, checked: 0, total: 0, uploaded: 0, cancel: false };
+// #481: the Database > History panel's own date-range picker state -- just
+// kept in memory for the session (not persisted anywhere), same as any
+// other transient UI-only filter in the app. 'YYYY-MM-DD' strings matching
+// what <input type="date"> reads/writes, or '' when unset.
+let HISTORY_FROM = '';
+let HISTORY_TO = '';
 // Only actual base64 data: URLs can be uploaded to Drive (dataUrlToBlob()
 // needs real base64 payload to decode) — a coverUrl copied straight from a
 // confirmed cross-reference match is a plain https:// link to someone
@@ -14999,6 +15124,7 @@ async function boot() {
         runTagCaseDedupeOnce();
         runPersonalitySectionSyncOnce();
         runPersonalityCaseDedupeOnce();
+        runCompletedAtBackfillOnce();
       }
       render();
       // A genuinely brand-new account (no entries/reactions/H images ever
