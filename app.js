@@ -11174,9 +11174,9 @@ function historyMatchingEntries() {
 }
 
 // Same card shape as renderCoverCard() (homepage/database cover grids), with
-// one addition per her request: the date it was finished, sitting right
-// underneath the cover image itself (above the title), instead of folded
-// into a subtitle line alongside the author the way other cover cards do it.
+// one addition per her correction: the date it was finished sits below both
+// the cover image AND the title (not between them) -- cover, then title,
+// then the completed date as its own line underneath.
 function renderHistoryCoverCard(e) {
   const cover = e.coverUrl
     ? `<img src="${escapeHtml(e.coverUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'cover-placeholder\\'>${themeIcon()}</div>'">`
@@ -11185,8 +11185,8 @@ function renderHistoryCoverCard(e) {
   return `
     <div class="cover-card" data-open-entry="${escapeHtml(e.id)}">
       <div class="cover-thumb">${cover}</div>
-      <div class="cover-sub" style="margin-top:4px;">${dateStr} · ${escapeHtml(shelfLabel(e.shelf))}</div>
       <div class="cover-title">${escapeHtml(e.title)}</div>
+      <div class="cover-sub">${dateStr} · ${escapeHtml(shelfLabel(e.shelf))}</div>
     </div>`;
 }
 
