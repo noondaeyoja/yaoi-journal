@@ -10245,12 +10245,6 @@ function renderLeadAttributePills(who, e) {
       flatPickItems.push({
         label, on,
         html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(label.toLowerCase())}" data-${g.dataAttr}="${who}:${escapeHtml(value)}">${escapeHtml(label)}</span>`,
-        // #478: her follow-up -- same reasoning as the Tags container's new
-        // selected-chips row: a second, obvious confirmation that a pick
-        // landed, reusing this exact same data-X-pick attribute so tapping
-        // the chip here removes it through the same existing handler as
-        // tapping its pool chip would.
-        chipHtml: `<span class="tag-chip" data-${g.dataAttr}="${who}:${escapeHtml(value)}" title="Tap to remove">${escapeHtml(label)} ✕</span>`,
       });
     });
   });
@@ -10260,7 +10254,6 @@ function renderLeadAttributePills(who, e) {
     flatPickItems.push({
       label, on,
       html: `<span class="tag-pool-chip ${on ? 'active' : ''}" data-pick-label="${escapeHtml(w.toLowerCase())}" data-custompers-pick="${who}:${escapeHtml(w)}">${escapeHtml(label)}</span>`,
-      chipHtml: `<span class="tag-chip" data-custompers-pick="${who}:${escapeHtml(w)}" title="Tap to remove">${escapeHtml(label)} ✕</span>`,
     });
   });
   const byInnerPick = {};
@@ -10286,25 +10279,24 @@ function renderLeadAttributePills(who, e) {
   // dd-wrap positioning context up to the outer row (lead-attr-pills) means
   // the panel's left:0/right:0 (set below, .lead-attr-add-wrap .dd-panel)
   // resolve against that full-width row instead of the narrower toggle.
-  // #478: her follow-up -- same "selected" chip row as the Tags container,
-  // between the toggle/header and the search box, while the panel is open.
-  const selectedPersonalityChipsHtml = isAddOpen ? (() => {
-    const onItems = flatPickItems.filter((i) => i.on);
-    return onItems.length ? `<div class="tag-selected-chips">${onItems.map((i) => i.chipHtml).join('')}</div>` : '';
-  })() : '';
+  // #483: her follow-up -- bring this fully in line with the Tags
+  // container's own final design (renderTagChipsInline/
+  // renderTagAddPanelForSection): the #478 "selected" chip row is gone for
+  // good (that's the "green pills of activated tags" she flagged), and the
+  // hyperlink row is now always visible above the search bar, open or
+  // closed, instead of only showing while closed.
   const addToggleHtml = `<span class="lead-attr-add-wrap">
       <button type="button" class="tag-add-search-toggle ${isAddOpen ? 'active' : ''}" data-dd-toggle="${escapeHtml(addKey)}">🔍 Search or add a tag…</button>
       ${isAddOpen ? `<div class="dd-panel">
-        ${selectedPersonalityChipsHtml}
         <div class="tag-picker-box"><input type="text" id="personality-input-${escapeHtml(who)}" class="tag-picker-input" data-personality-who="${escapeHtml(who)}" placeholder="Search or type a new word and press Enter..." autocomplete="off"></div>
         <div class="tag-pool tag-pool-pills" id="personality-pool-${escapeHtml(who)}">${groupSectionsHtml}</div>
       </div>` : ''}
     </span>`;
 
-  return `<div class="lead-attr-pills dd-wrap">
+  return `${activeLinksRow}<div class="lead-attr-pills dd-wrap">
     ${addToggleHtml}
     ${flagPill}
-  </div>${!isAddOpen ? activeLinksRow : ''}`;
+  </div>`;
 }
 
 function renderCharPhoto(photo) {
@@ -11140,7 +11132,16 @@ function renderDatabase() {
 function renderHistoryPanel() {
   const rowId = 'row-db-history';
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
-  const items = HISTORY_FROM && HISTORY_TO ? historyMatchingEntries() : [];
+  const hasRange = !!(HISTORY_FROM && HISTORY_TO);
+  const items = hasRange ? historyMatchingEntries() : [];
+  // #483: same cap-then-"Show all" pattern as the homepage's shelf rows
+  // (HOME_SECTION_CAP), via its own HISTORY_EXPANDED flag rather than the
+  // homepage's HOME_EXPANDED_SECTIONS/[data-home-show-all] (that click
+  // handler only fires for STATE.view === 'home').
+  const shown = HISTORY_EXPANDED ? items : items.slice(0, HOME_SECTION_CAP);
+  const showAllBtn = !HISTORY_EXPANDED && items.length > HOME_SECTION_CAP
+    ? `<button type="button" class="ref-btn home-show-all-btn" data-history-show-all="1">Show all ${items.length} ›</button>`
+    : '';
   return `
     <div class='panel home-section-panel'>
       <div class='panel-title-row home-section-title' data-toggle-home-section='${rowId}' style='cursor:pointer;'>
@@ -11152,11 +11153,62 @@ function renderHistoryPanel() {
           <input type="date" id="history-from-input" value="${escapeHtml(HISTORY_FROM)}" style="flex:1;">
           <input type="date" id="history-to-input" value="${escapeHtml(HISTORY_TO)}" style="flex:1;">
         </div>
-        ${!(HISTORY_FROM && HISTORY_TO)
+        ${hasRange ? renderHistoryFilterRow() : ''}
+        ${!hasRange
           ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Pick both a start and end date above to see your reading history for that range.</p>'
           : !items.length
-            ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range.</p>'
-            : `<div class='cover-grid' style="margin-top:10px;">${items.map(renderHistoryCoverCard).join('')}</div>`}
+            ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range (with the current filters).</p>'
+            : `<div class='cover-grid' style="margin-top:10px;">${shown.map(renderHistoryCoverCard).join('')}</div>${showAllBtn}`}
+      </div>
+    </div>`;
+}
+
+// #483: her request -- filter History's results the same way the homepage
+// filters its shelves. Same renderDropdownToggle/renderSearchablePickDropdown
+// components the homepage uses (so it looks and behaves identically), just
+// reading/writing HISTORY_FILTERS and its own dd-wrap keys (hist-*) instead
+// of STATE and the homepage's home-* keys -- see HISTORY_FILTERS' own
+// comment for why this is a separate, independent set of picks.
+function renderHistoryFilterRow() {
+  const shelfChips = `<div class="filter-dropdown-col">${renderDropdownToggle('hist-shelf', 'Shelf', SHELVES_READING.map((s) => ({
+    value: s, label: shelfLabel(s), on: HISTORY_FILTERS.shelf === s, dataAttr: `data-hist-shelf-pick="${escapeHtml(s)}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  const storyStatusChips = `<div class="filter-dropdown-col">${renderDropdownToggle('hist-status', 'Story Status', ['WIP', 'Finished', 'Discontinued'].map((s) => ({
+    value: s, label: s, on: HISTORY_FILTERS.storyStatus === s, dataAttr: `data-hist-status-pick="${escapeHtml(s)}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  const mediaFormatChips = `<div class="filter-dropdown-col">${renderDropdownToggle('hist-format', 'Format', MEDIA_FORMATS.map((f) => ({
+    value: f.value, label: f.label, on: HISTORY_FILTERS.mediaFormat === f.value, dataAttr: `data-hist-format-pick="${escapeHtml(f.value)}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  const histTagsOpen = OPEN_DROPDOWN_ID === 'hist-tags';
+  const allTags = topTags(ALL_ENTRIES);
+  const tagMsPanel = allTags.map((t) => `<span class="tag-pool-chip ${HISTORY_FILTERS.tagFilters.includes(t) ? 'active' : ''}" data-toggle-hist-tag="${escapeHtml(t)}">${escapeHtml(capTag(t))}</span>`).join('');
+  const tagMultiselect = `
+    <div class="filter-dropdown-col tag-multiselect dd-wrap">
+      <button type="button" class="tag-ms-toggle cyan-ms-toggle dd-toggle ${histTagsOpen ? 'active' : ''}" data-dd-toggle="hist-tags">🏷️ Tags${HISTORY_FILTERS.tagFilters.length ? ` (${HISTORY_FILTERS.tagFilters.length})` : ''} <span class="chevron">${histTagsOpen ? '▴' : '▾'}</span></button>
+      ${histTagsOpen ? `<div class="dd-panel" id="hist-tag-ms-panel">
+        <div class="tag-picker-box">
+          <input type="text" id="hist-tag-filter-search" class="tag-picker-input" placeholder="Search tags...">
+        </div>
+        <div class="tag-pool" id="hist-tag-pool">
+          ${tagMsPanel || '<div style="color:var(--text-dim);font-size:12px;padding:4px;">No tags yet.</div>'}
+        </div>
+        ${HISTORY_FILTERS.tagFilters.length ? `<button class="ref-btn" style="width:100%;margin-top:6px;" data-hist-tag-ms-clear="1">Clear selected</button>` : ''}
+      </div>` : ''}
+    </div>`;
+  const playlistOptions = activeCollectionsOfKind('playlist').slice().sort((a, b) => a.name.localeCompare(b.name));
+  const playlistChips = `<div class="filter-dropdown-col">${renderSearchablePickDropdown('hist-playlist', 'Playlist', playlistOptions.map((c) => ({
+    value: c.id, label: c.name, on: HISTORY_FILTERS.playlistFilter === c.id, dataAttr: `data-hist-playlist-pick="${escapeHtml(c.id)}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true, searchInputId: 'hist-playlist-search', poolId: 'hist-playlist-pool', placeholder: 'Type to find a playlist…' })}</div>`;
+  const linkStatusChip = `<div class="filter-dropdown-col">${renderDropdownToggle('hist-linkstatus', 'Link Status', [
+    { value: 'linked', label: 'Linked', on: HISTORY_FILTERS.linkFilter, dataAttr: 'data-hist-linkstatus-pick="linked"' },
+    { value: 'unlinked', label: 'Unlinked', on: HISTORY_FILTERS.noLinkFilter, dataAttr: 'data-hist-linkstatus-pick="unlinked"' },
+  ], { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  return `
+    <div style="text-align:center;margin-top:10px;">
+      <button class="filters-toggle-btn" data-toggle-history-filters="1">${HISTORY_FILTERS_COLLAPSED ? '▸ Show Filters' : '▴ Hide Filters'}</button>
+      <div class="filters-collapsible ${HISTORY_FILTERS_COLLAPSED ? 'collapsed' : ''}" id="history-filters-collapsible">
+        <div class="filter-dropdown-row">${shelfChips}${storyStatusChips}${mediaFormatChips}</div>
+        <div class="filter-dropdown-row">${tagMultiselect}${linkStatusChip}${playlistChips}</div>
       </div>
     </div>`;
 }
@@ -11165,10 +11217,25 @@ function historyMatchingEntries() {
   const fromTime = new Date(HISTORY_FROM + 'T00:00:00').getTime();
   const toTime = new Date(HISTORY_TO + 'T23:59:59.999').getTime();
   if (isNaN(fromTime) || isNaN(toTime)) return [];
+  const playlistColl = HISTORY_FILTERS.playlistFilter ? COLLECTIONS[HISTORY_FILTERS.playlistFilter] : null;
+  const playlistIds = playlistColl ? new Set(collectionMembers(playlistColl).map((e) => e.id)) : null;
   return ALL_ENTRIES
     .filter((e) => FINISHED_SHELVES.includes(e.shelf) && e.completedAt)
     .map((e) => ({ e, t: new Date(e.completedAt).getTime() }))
     .filter(({ t }) => !isNaN(t) && t >= fromTime && t <= toTime)
+    .filter(({ e }) => {
+      if (HISTORY_FILTERS.shelf !== 'ALL' && e.shelf !== HISTORY_FILTERS.shelf) return false;
+      if (HISTORY_FILTERS.storyStatus && e.status !== HISTORY_FILTERS.storyStatus) return false;
+      if (HISTORY_FILTERS.mediaFormat && e.mediaFormat !== HISTORY_FILTERS.mediaFormat) return false;
+      if (HISTORY_FILTERS.tagFilters.length) {
+        const allTags = [...(e.tags || []), ...(e.customTags || [])];
+        if (!HISTORY_FILTERS.tagFilters.some((t) => allTags.includes(t))) return false;
+      }
+      if (HISTORY_FILTERS.linkFilter && !e.readingLink) return false;
+      if (HISTORY_FILTERS.noLinkFilter && e.readingLink) return false;
+      if (playlistIds && !playlistIds.has(e.id)) return false;
+      return true;
+    })
     .sort((a, b) => b.t - a.t)
     .map(({ e }) => e);
 }
@@ -13988,6 +14055,84 @@ function attachRootHandlers() {
   if (historyFromInput) historyFromInput.onchange = () => { HISTORY_FROM = historyFromInput.value; render(); };
   const historyToInput = root.querySelector('#history-to-input');
   if (historyToInput) historyToInput.onchange = () => { HISTORY_TO = historyToInput.value; render(); };
+  // #483: History's own independent filter row -- same click-handler shapes
+  // as the homepage's data-home-*-pick ones above (data-shelf-pick etc.),
+  // just reading/writing HISTORY_FILTERS and resetting HISTORY_EXPANDED
+  // (a filter change can shrink the result count below the cap, so "Show
+  // all" shouldn't stay stuck on for a now-much-smaller list).
+  root.querySelectorAll('[data-hist-shelf-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = el.getAttribute('data-hist-shelf-pick');
+      HISTORY_FILTERS.shelf = HISTORY_FILTERS.shelf === val ? 'ALL' : val;
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  root.querySelectorAll('[data-hist-status-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = el.getAttribute('data-hist-status-pick');
+      HISTORY_FILTERS.storyStatus = HISTORY_FILTERS.storyStatus === val ? null : val;
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  root.querySelectorAll('[data-hist-format-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = el.getAttribute('data-hist-format-pick');
+      HISTORY_FILTERS.mediaFormat = HISTORY_FILTERS.mediaFormat === val ? null : val;
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  root.querySelectorAll('[data-hist-playlist-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = el.getAttribute('data-hist-playlist-pick');
+      HISTORY_FILTERS.playlistFilter = HISTORY_FILTERS.playlistFilter === val ? null : val;
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  root.querySelectorAll('[data-toggle-hist-tag]').forEach((el) => {
+    el.onclick = () => {
+      const t = el.getAttribute('data-toggle-hist-tag');
+      if (HISTORY_FILTERS.tagFilters.includes(t)) HISTORY_FILTERS.tagFilters = HISTORY_FILTERS.tagFilters.filter((x) => x !== t);
+      else HISTORY_FILTERS.tagFilters.push(t);
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  const histTagFilterSearch = root.querySelector('#hist-tag-filter-search');
+  if (histTagFilterSearch) {
+    histTagFilterSearch.oninput = () => {
+      const q = histTagFilterSearch.value.toLowerCase();
+      root.querySelectorAll('#hist-tag-pool .tag-pool-chip').forEach((chip) => {
+        chip.style.display = chip.getAttribute('data-toggle-hist-tag').toLowerCase().includes(q) ? '' : 'none';
+      });
+    };
+  }
+  const histTagMsClear = root.querySelector('[data-hist-tag-ms-clear]');
+  if (histTagMsClear) histTagMsClear.onclick = () => { HISTORY_FILTERS.tagFilters = []; HISTORY_EXPANDED = false; render(); };
+  wireSearchablePickPanel(root, 'hist-playlist-search', 'hist-playlist-pool');
+  root.querySelectorAll('[data-hist-linkstatus-pick]').forEach((el) => {
+    el.onclick = () => {
+      const v = el.getAttribute('data-hist-linkstatus-pick');
+      if (v === 'linked') { HISTORY_FILTERS.linkFilter = !HISTORY_FILTERS.linkFilter; HISTORY_FILTERS.noLinkFilter = false; }
+      else { HISTORY_FILTERS.noLinkFilter = !HISTORY_FILTERS.noLinkFilter; HISTORY_FILTERS.linkFilter = false; }
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
+  const historyFiltersToggleBtn = root.querySelector('[data-toggle-history-filters]');
+  if (historyFiltersToggleBtn) historyFiltersToggleBtn.onclick = () => {
+    HISTORY_FILTERS_COLLAPSED = !HISTORY_FILTERS_COLLAPSED;
+    const el = document.getElementById('history-filters-collapsible');
+    if (el) el.classList.toggle('collapsed', HISTORY_FILTERS_COLLAPSED);
+    historyFiltersToggleBtn.textContent = HISTORY_FILTERS_COLLAPSED ? '▸ Show Filters' : '▴ Hide Filters';
+  };
+  // #483: "Show more" -- same cap-expansion idea as the homepage's own
+  // sections, scoped to History's own flag (see its declaration for why).
+  const historyShowAllBtn = root.querySelector('[data-history-show-all]');
+  if (historyShowAllBtn) historyShowAllBtn.onclick = () => { HISTORY_EXPANDED = true; render(); };
   const exportBtn = root.querySelector('[data-export-csv]');
   if (exportBtn) exportBtn.onclick = exportCsv;
   const importBtn = root.querySelector('[data-import-csv]');
@@ -14660,6 +14805,24 @@ const IMAGE_BACKFILL = { running: false, checked: 0, total: 0, uploaded: 0, canc
 // what <input type="date"> reads/writes, or '' when unset.
 let HISTORY_FROM = '';
 let HISTORY_TO = '';
+// #483: her follow-up -- filter History's results the same way the Journal
+// homepage filters its shelves (Shelf/Story Status/Format/Tags/Link Status/
+// Playlist), but kept as its own independent set of picks (her explicit
+// choice) rather than sharing STATE's homepage filters -- so narrowing
+// History to, say, Manhwa doesn't also silently change what the homepage
+// shows afterward, and vice versa. Same shape as the relevant STATE fields,
+// just under its own name.
+const HISTORY_FILTERS = { shelf: 'ALL', storyStatus: null, mediaFormat: null, tagFilters: [], linkFilter: false, noLinkFilter: false, playlistFilter: null };
+let HISTORY_FILTERS_COLLAPSED = false;
+// #483: "sometimes the results are not fully displayed" -- a long date range
+// can return enough entries that the whole panel's height blows past
+// .home-section-body's max-height/overflow:hidden clipping. Same fix as the
+// homepage's own capped-grid + "Show all" pattern (HOME_SECTION_CAP/
+// HOME_EXPANDED_SECTIONS), just a single flag since there's only ever one
+// History section (not reusing HOME_EXPANDED_SECTIONS/[data-home-show-all]
+// directly -- that click handler is wired only for STATE.view === 'home'
+// and would silently no-op from Database).
+let HISTORY_EXPANDED = false;
 // Only actual base64 data: URLs can be uploaded to Drive (dataUrlToBlob()
 // needs real base64 payload to decode) — a coverUrl copied straight from a
 // confirmed cross-reference match is a plain https:// link to someone
