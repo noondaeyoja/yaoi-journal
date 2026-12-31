@@ -3305,6 +3305,7 @@ document.body.dataset.bg = BG_MODE;
   else if (STATE.view === 'review') body = renderReviewQueue();
   else if (STATE.view === 'duplicates') body = renderDuplicates();
   else if (STATE.view === 'collection') body = renderCollectionPage();
+  else if (STATE.view === 'history') body = renderHistoryFullPage();
   else if (STATE.view === 'missingInfo') body = renderMissingInfoPage();
   if (STATE.view === 'detail') body += detailNavArrowsHtml();
   root.innerHTML = renderGlobalHeader() + body;
@@ -11143,13 +11144,18 @@ function renderHistoryPanel() {
   const collapsed = HOME_COLLAPSED_SECTIONS.has(rowId);
   const hasRange = !!(HISTORY_FROM && HISTORY_TO);
   const items = hasRange ? historyMatchingEntries() : [];
-  // #483: same cap-then-"Show all" pattern as the homepage's shelf rows
-  // (HOME_SECTION_CAP), via its own HISTORY_EXPANDED flag rather than the
-  // homepage's HOME_EXPANDED_SECTIONS/[data-home-show-all] (that click
-  // handler only fires for STATE.view === 'home').
-  const shown = HISTORY_EXPANDED ? items : items.slice(0, HOME_SECTION_CAP);
-  const showAllBtn = !HISTORY_EXPANDED && items.length > HOME_SECTION_CAP
-    ? `<button type="button" class="ref-btn home-show-all-btn" data-history-show-all="1">Show all ${items.length} ›</button>`
+  // #485: her follow-up -- the in-place "Show all" expansion (#483) still
+  // got clipped, because expanding inside this same .home-section-body
+  // doesn't change that it has a fixed max-height/overflow:hidden (the real
+  // ceiling turned out to be that CSS, not HOME_SECTION_CAP). Same fix she
+  // already uses for Playlists: a capped preview in the container, with a
+  // "View all results" link that takes her to its own dedicated page
+  // (renderHistoryFullPage) that isn't boxed into the collapsible panel at
+  // all -- same shape as renderCollectionPage's cover-grid page. The old
+  // HISTORY_EXPANDED in-place flag is no longer used for this.
+  const shown = items.slice(0, HOME_SECTION_CAP);
+  const viewAllBtn = items.length > HOME_SECTION_CAP
+    ? `<button type="button" class="ref-btn home-show-all-btn" data-history-view-all="1">View all ${items.length} results ›</button>`
     : '';
   return `
     <div class='panel home-section-panel'>
@@ -11167,9 +11173,32 @@ function renderHistoryPanel() {
           ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Pick both a start and end date above to see your reading history for that range.</p>'
           : !items.length
             ? '<p style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Nothing finished in that range (with the current filters).</p>'
-            : `<div class='cover-grid' style="margin-top:10px;">${shown.map(renderHistoryCoverCard).join('')}</div>${showAllBtn}`}
+            : `<div class='cover-grid' style="margin-top:10px;">${shown.map(renderHistoryCoverCard).join('')}</div>${viewAllBtn}`}
       </div>
     </div>`;
+}
+
+// #485: her request -- "View all results" takes her to a dedicated page with
+// every filtered History result, not boxed into the Database panel's fixed-
+// height collapsible body (which is what was still clipping the in-place
+// "Show all" expansion). Same shape as renderCollectionPage: full-width
+// cover-grid under its own header, reached via navigate('history').
+function renderHistoryFullPage() {
+  const items = HISTORY_FROM && HISTORY_TO ? historyMatchingEntries() : [];
+  DETAIL_NAV_LIST = items.map((e) => e.id);
+  const rangeLabel = HISTORY_FROM && HISTORY_TO
+    ? `${new Date(HISTORY_FROM + 'T00:00:00').toLocaleDateString()} – ${new Date(HISTORY_TO + 'T00:00:00').toLocaleDateString()}`
+    : '';
+  const body = items.length
+    ? `<div class="cover-grid">${items.map(renderHistoryCoverCard).join('')}</div>`
+    : `<div class="empty-state">Nothing finished in that range (with the current filters).</div>`;
+  return `
+    <div class="app-header">
+      <div class="brand-row"><h1>📜 History</h1></div>
+      <div style="color:var(--text-dim);font-size:12px;padding:0 2px;">${items.length} read${items.length === 1 ? '' : 's'}${rangeLabel ? ' · ' + escapeHtml(rangeLabel) : ''}</div>
+    </div>
+    <main>${body}</main>
+    ${renderBottomNav('database')}`;
 }
 
 // #483: her request -- filter History's results the same way the homepage
@@ -14082,14 +14111,11 @@ function attachRootHandlers() {
   if (historyToInput) historyToInput.onchange = () => { HISTORY_TO = historyToInput.value; render(); };
   // #483: History's own independent filter row -- same click-handler shapes
   // as the homepage's data-home-*-pick ones above (data-shelf-pick etc.),
-  // just reading/writing HISTORY_FILTERS and resetting HISTORY_EXPANDED
-  // (a filter change can shrink the result count below the cap, so "Show
-  // all" shouldn't stay stuck on for a now-much-smaller list).
+  // just reading/writing HISTORY_FILTERS instead of STATE.
   root.querySelectorAll('[data-hist-shelf-pick]').forEach((el) => {
     el.onclick = () => {
       const val = el.getAttribute('data-hist-shelf-pick');
       HISTORY_FILTERS.shelf = HISTORY_FILTERS.shelf === val ? 'ALL' : val;
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14097,7 +14123,6 @@ function attachRootHandlers() {
     el.onclick = () => {
       const val = el.getAttribute('data-hist-status-pick');
       HISTORY_FILTERS.storyStatus = HISTORY_FILTERS.storyStatus === val ? null : val;
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14105,7 +14130,6 @@ function attachRootHandlers() {
     el.onclick = () => {
       const val = el.getAttribute('data-hist-format-pick');
       HISTORY_FILTERS.mediaFormat = HISTORY_FILTERS.mediaFormat === val ? null : val;
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14113,7 +14137,6 @@ function attachRootHandlers() {
     el.onclick = () => {
       const val = el.getAttribute('data-hist-playlist-pick');
       HISTORY_FILTERS.playlistFilter = HISTORY_FILTERS.playlistFilter === val ? null : val;
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14122,7 +14145,6 @@ function attachRootHandlers() {
       const t = el.getAttribute('data-toggle-hist-tag');
       if (HISTORY_FILTERS.tagFilters.includes(t)) HISTORY_FILTERS.tagFilters = HISTORY_FILTERS.tagFilters.filter((x) => x !== t);
       else HISTORY_FILTERS.tagFilters.push(t);
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14136,14 +14158,13 @@ function attachRootHandlers() {
     };
   }
   const histTagMsClear = root.querySelector('[data-hist-tag-ms-clear]');
-  if (histTagMsClear) histTagMsClear.onclick = () => { HISTORY_FILTERS.tagFilters = []; HISTORY_EXPANDED = false; render(); };
+  if (histTagMsClear) histTagMsClear.onclick = () => { HISTORY_FILTERS.tagFilters = []; render(); };
   wireSearchablePickPanel(root, 'hist-playlist-search', 'hist-playlist-pool');
   root.querySelectorAll('[data-hist-linkstatus-pick]').forEach((el) => {
     el.onclick = () => {
       const v = el.getAttribute('data-hist-linkstatus-pick');
       if (v === 'linked') { HISTORY_FILTERS.linkFilter = !HISTORY_FILTERS.linkFilter; HISTORY_FILTERS.noLinkFilter = false; }
       else { HISTORY_FILTERS.noLinkFilter = !HISTORY_FILTERS.noLinkFilter; HISTORY_FILTERS.linkFilter = false; }
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14151,7 +14172,6 @@ function attachRootHandlers() {
     el.onclick = () => {
       const val = Number(el.getAttribute('data-hist-rating-pick'));
       HISTORY_FILTERS.rating = HISTORY_FILTERS.rating === val ? null : val;
-      HISTORY_EXPANDED = false;
       render();
     };
   });
@@ -14162,10 +14182,11 @@ function attachRootHandlers() {
     if (el) el.classList.toggle('collapsed', HISTORY_FILTERS_COLLAPSED);
     historyFiltersToggleBtn.textContent = HISTORY_FILTERS_COLLAPSED ? '▸ Show Filters' : '▴ Hide Filters';
   };
-  // #483: "Show more" -- same cap-expansion idea as the homepage's own
-  // sections, scoped to History's own flag (see its declaration for why).
-  const historyShowAllBtn = root.querySelector('[data-history-show-all]');
-  if (historyShowAllBtn) historyShowAllBtn.onclick = () => { HISTORY_EXPANDED = true; render(); };
+  // #485: "View all results" -- takes her to History's own full page
+  // (renderHistoryFullPage) instead of expanding in place (#483's in-place
+  // expansion still got clipped by .home-section-body's fixed height).
+  const historyViewAllBtn = root.querySelector('[data-history-view-all]');
+  if (historyViewAllBtn) historyViewAllBtn.onclick = () => navigate('history');
   const exportBtn = root.querySelector('[data-export-csv]');
   if (exportBtn) exportBtn.onclick = exportCsv;
   const importBtn = root.querySelector('[data-import-csv]');
@@ -14847,15 +14868,14 @@ let HISTORY_TO = '';
 // just under its own name.
 const HISTORY_FILTERS = { shelf: 'ALL', storyStatus: null, mediaFormat: null, tagFilters: [], linkFilter: false, noLinkFilter: false, playlistFilter: null, rating: null };
 let HISTORY_FILTERS_COLLAPSED = false;
-// #483: "sometimes the results are not fully displayed" -- a long date range
-// can return enough entries that the whole panel's height blows past
-// .home-section-body's max-height/overflow:hidden clipping. Same fix as the
-// homepage's own capped-grid + "Show all" pattern (HOME_SECTION_CAP/
-// HOME_EXPANDED_SECTIONS), just a single flag since there's only ever one
-// History section (not reusing HOME_EXPANDED_SECTIONS/[data-home-show-all]
-// directly -- that click handler is wired only for STATE.view === 'home'
-// and would silently no-op from Database).
-let HISTORY_EXPANDED = false;
+// #483/#485: "sometimes the results are not fully displayed" -- a long date
+// range can return enough entries that the whole panel's height blows past
+// .home-section-body's max-height/overflow:hidden clipping. #483 tried an
+// in-place "Show all" expansion first, but that still lived inside the same
+// clipped container. #485: her follow-up -- a capped preview plus a
+// "View all results" link to History's own dedicated page
+// (renderHistoryFullPage, reached via navigate('history')) instead, same
+// pattern as Playlists' own page (renderCollectionPage).
 // Only actual base64 data: URLs can be uploaded to Drive (dataUrlToBlob()
 // needs real base64 payload to decode) — a coverUrl copied straight from a
 // confirmed cross-reference match is a plain https:// link to someone
