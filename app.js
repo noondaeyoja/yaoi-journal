@@ -6833,6 +6833,37 @@ function entryImageUrls(e) {
   return [...(e.screencaps || []), e.semi && e.semi.photo, e.uke && e.uke.photo].filter(Boolean);
 }
 
+// #486: her request -- while reviewing Possible Duplicates (Images/Reactions/
+// H), note underneath each image whether it's still attached to a read item
+// (its current screencap, or a semi/uke photo -- same "attached" criterion
+// entryImageUrls()/allAppImages() already use for the Images tab's own
+// Attached/Unattached split), so she can tell at a glance which copy, if
+// either, is safe to delete without orphaning a read's photo.
+// The Images tab's own duplicate groups already carry this (allAppImages()
+// computes attachedEntries per image via its own entriesByImageUrl index --
+// see its comment on why that's built once rather than re-scanned per
+// image), so `attachedNoteHtml` below is all that's needed there. Reactions/H
+// duplicate scanners work off reactionsPoolItems()/H's own pool instead,
+// which don't carry that field, so they build this same kind of index fresh
+// once per render (entryImageAttachmentIndex()) rather than re-scanning
+// ALL_ENTRIES per image -- same O(entries + images) shape, just exposed
+// standalone instead of folded into allAppImages()'s own pass.
+function entryImageAttachmentIndex() {
+  const map = new Map();
+  ALL_ENTRIES.forEach((e) => {
+    new Set(entryImageUrls(e)).forEach((url) => {
+      let list = map.get(url);
+      if (!list) { list = []; map.set(url, list); }
+      list.push({ id: e.id, title: e.title });
+    });
+  });
+  return map;
+}
+function attachedNoteHtml(attachedEntries) {
+  if (!attachedEntries || !attachedEntries.length) return '';
+  return `<div class="dup-attached-note">📎 Attached to: ${attachedEntries.map((a) => escapeHtml(a.title)).join(', ')}</div>`;
+}
+
 // Images gallery = the individual-reads images container: pictures that live
 // on a journal entry (screencaps, semi/uke photos, always attached to a
 // read) PLUS anything uploaded directly through the Images tab's own upload
@@ -7738,6 +7769,7 @@ function renderReactionsLibrary() {
                 ? `<span class="untagged-badge">Untagged</span>`
                 : (img.attachedEntries.length ? `<span class="reaction-count">${img.attachedEntries.length}</span>` : '')))
         : ''}
+      ${forceDel ? attachedNoteHtml(img.attachedEntries) : ''}
     </div>`;
 
   let tabBody;
@@ -8325,6 +8357,11 @@ function memeMainBody() {
     : '';
   if (MEME_DUP_GROUPS === null) return `<div style="padding:8px 0;"><button class="btn-primary" style="width:100%;margin-bottom:8px;" data-scan-meme-duplicates="1">🔍 Scan for possible duplicates</button>${resetDismissedMemeLink}</div>`;
   if (!MEME_DUP_GROUPS.length) return `<div class="empty-state">No possible duplicates found. 🎉</div><button class="ref-btn" style="width:100%;margin-bottom:8px;" data-scan-meme-duplicates="1">Scan again</button>${resetDismissedMemeLink}`;
+  // #486: see attachedNoteHtml/entryImageAttachmentIndex's own comments --
+  // reactionsPoolItems() doesn't carry attachedEntries the way the Images
+  // tab's allAppImages() does, so build that same lookup fresh here, once
+  // per render of this tab (not once per image).
+  const memeAttachIndex = entryImageAttachmentIndex();
   return `<button class="ref-btn" style="width:100%;margin-bottom:10px;" data-scan-meme-duplicates="1">Scan again</button>` + resetDismissedMemeLink +
     MEME_DUP_GROUPS.map((group, idx) => `
       <div class="panel">
@@ -8336,6 +8373,7 @@ function memeMainBody() {
           <div class="masonry-item ${MEME_SELECT_MODE ? 'selectable' : ''} ${MEME_SELECTED.has(r.id) ? 'selected' : ''}" data-open-meme="${r.id}">
             ${isVideoUrl(r.dataUrl) ? `<video src="${r.dataUrl}" autoplay loop muted playsinline></video>` : `<img src="${r.dataUrl}" alt="" loading="lazy">`}
             ${MEME_SELECT_MODE ? `<span class="select-check">${MEME_SELECTED.has(r.id) ? '✅' : '⬜'}</span>` : `<span class="dup-del-hint" title="Tap to delete">✕</span>`}
+            ${attachedNoteHtml(memeAttachIndex.get(r.dataUrl))}
           </div>`).join('')}</div>
       </div>`).join('');
 }
@@ -9622,11 +9660,17 @@ function hFilteredItems() {
 // from the Possible Duplicates tab, where tapping the whole card deletes it
 // (see attachHGridHandlers' data-h-item handler) and this big centered ✕ is
 // just the visual cue, same pattern as the other two galleries now use.
-function hMasonryItem(img, forceDel) {
+// #486: `attachedEntries` is only passed from the Possible Duplicates view
+// (forceDel is true there too) -- images pulled into H stay attached to
+// whatever read they came from under the hood (see H_IMAGE_KEYS's own
+// comment: pulling into H only hides it from the normal gallery, it doesn't
+// detach it), so this note still applies here, same as Images/Reactions.
+function hMasonryItem(img, forceDel, attachedEntries) {
   return `
     <div class="masonry-item ${H_SELECT_MODE ? 'selectable' : ''} ${H_SELECTED.has(img.dataUrl) ? 'selected' : ''}" data-h-item="${escapeHtml(img.dataUrl)}">
       ${isVideoUrl(img.dataUrl) ? `<video src="${img.dataUrl}" autoplay loop muted playsinline></video>` : `<img src="${img.dataUrl}" alt="" loading="lazy">`}
       ${H_SELECT_MODE ? `<span class="select-check">${H_SELECTED.has(img.dataUrl) ? '✅' : '⬜'}</span>` : (forceDel ? `<span class="dup-del-hint" title="Tap to delete">✕</span>` : (!getHTags(img.dataUrl).length ? `<span class="untagged-badge">Untagged</span>` : ''))}
+      ${forceDel ? attachedNoteHtml(attachedEntries) : ''}
     </div>`;
 }
 
@@ -9700,6 +9744,10 @@ function hMainBody() {
       : '';
     if (H_DUP_GROUPS === null) return `<div style="padding:8px 0;"><button class="btn-primary" style="width:100%;margin-bottom:8px;" data-scan-h-duplicates="1">🔍 Scan for possible duplicates</button>${resetDismissedHLink}</div>`;
     if (!H_DUP_GROUPS.length) return `<div class="empty-state">No possible duplicates found. 🎉</div><button class="ref-btn" style="width:100%;margin-bottom:8px;" data-scan-h-duplicates="1">Scan again</button>${resetDismissedHLink}`;
+    // #486: same shared lookup as Reactions -- built fresh once per render
+    // of this tab, not once per image (see entryImageAttachmentIndex's
+    // comment).
+    const hAttachIndex = entryImageAttachmentIndex();
     return `<button class="ref-btn" style="width:100%;margin-bottom:10px;" data-scan-h-duplicates="1">Scan again</button>` + resetDismissedHLink +
       H_DUP_GROUPS.map((group, idx) => `
         <div class="panel">
@@ -9707,7 +9755,7 @@ function hMainBody() {
             <span>Possible duplicate (${group.length} images)</span>
             <button class="ref-btn" style="flex:0 0 auto;padding:4px 10px;font-size:12px;" data-dismiss-h-dup-group="${idx}">Not duplicates</button>
           </div>
-          <div class="image-masonry">${group.map((img) => hMasonryItem(img, true)).join('')}</div>
+          <div class="image-masonry">${group.map((img) => hMasonryItem(img, true, hAttachIndex.get(img.dataUrl))).join('')}</div>
         </div>`).join('');
   }
   const items = hFilteredItems();

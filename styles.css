@@ -512,6 +512,15 @@ padding: 7px 6px; border-radius: 0; background: rgba(200,60,60,.88);
 color: #fff; font-size: 13px; font-weight: 800; text-transform: uppercase;
 letter-spacing: .4px; text-align: center; pointer-events: none; z-index: 2;
 }
+/* #486: sits in normal flow BELOW the image (not absolutely positioned like
+   the badges above it), inside the same .masonry-item so column-masonry
+   keeps it paired with its picture -- her request, while reviewing Possible
+   Duplicates, to see underneath each image whether it's still attached to
+   a read item. */
+.dup-attached-note {
+padding: 4px 6px; font-size: 10.5px; line-height: 1.35; color: var(--text-dim);
+background: var(--cream); border-top: 1px solid var(--border); text-align: left;
+}
 
 .mood-chip {
 padding: 7px 14px; border-radius: 0; font-size: 13px; font-weight: 700;
