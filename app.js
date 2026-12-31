@@ -5664,6 +5664,14 @@ function renderHome() {
     { value: 'linked', label: 'Linked', on: STATE.linkFilter, dataAttr: 'data-home-linkstatus-pick="linked"' },
     { value: 'unlinked', label: 'Unlinked', on: STATE.noLinkFilter, dataAttr: 'data-home-linkstatus-pick="unlinked"' },
   ], { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  // #484: her request -- bring the Overall Rating filter (STATE.qualityFilter,
+  // "at least N" -- the field #399 left in place when its old dropdown was
+  // removed) back as a proper dropdown, same shape as every other single-
+  // select here. It takes Tags' old spot on this row; Tags moves to its own
+  // row below (see the two filter-dropdown-row lines further down).
+  const ratingChips = `<div class="filter-dropdown-col">${renderDropdownToggle('home-rating', 'Rating', [1, 2, 3, 4, 5].map((n) => ({
+    value: n, label: n === 5 ? '5' : `${n}+`, on: STATE.qualityFilter === n, dataAttr: `data-home-rating-pick="${n}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true })}</div>`;
 
   // #439: the Main Character/Main Lead filter boxes (#435) were removed
   // per her request -- the #438 combo tags (Muscle Top, Omega Top, Green
@@ -5676,7 +5684,8 @@ function renderHome() {
       <button class="filters-toggle-btn" data-toggle-filters="1">${FILTERS_COLLAPSED ? '▸ Show Filters' : '▴ Hide Filters'}</button>
       <div class="filters-collapsible ${FILTERS_COLLAPSED ? 'collapsed' : ''}" id="filters-collapsible">
         <div class="filter-dropdown-row">${shelfChips}${storyStatusChips}${mediaFormatChips}</div>
-        <div class="filter-dropdown-row">${tagMultiselect}${linkStatusChip}${playlistChips}</div>
+        <div class="filter-dropdown-row">${ratingChips}${linkStatusChip}${playlistChips}</div>
+        <div class="filter-dropdown-row">${tagMultiselect}</div>
         <div class="create-playlist-row"><button type="button" class="create-playlist-btn" data-create-playlist="1">+ Create playlist</button></div>
       </div>
     </div>
@@ -11203,12 +11212,18 @@ function renderHistoryFilterRow() {
     { value: 'linked', label: 'Linked', on: HISTORY_FILTERS.linkFilter, dataAttr: 'data-hist-linkstatus-pick="linked"' },
     { value: 'unlinked', label: 'Unlinked', on: HISTORY_FILTERS.noLinkFilter, dataAttr: 'data-hist-linkstatus-pick="unlinked"' },
   ], { blankWhenEmpty: false, closeOnPick: true })}</div>`;
+  // #484: her request -- same Rating dropdown as the homepage, same spot
+  // (Tags' old position on this row), with Tags bumped to its own row below.
+  const ratingChips = `<div class="filter-dropdown-col">${renderDropdownToggle('hist-rating', 'Rating', [1, 2, 3, 4, 5].map((n) => ({
+    value: n, label: n === 5 ? '5' : `${n}+`, on: HISTORY_FILTERS.rating === n, dataAttr: `data-hist-rating-pick="${n}"`,
+  })), { blankWhenEmpty: false, closeOnPick: true })}</div>`;
   return `
     <div style="text-align:center;margin-top:10px;">
       <button class="filters-toggle-btn" data-toggle-history-filters="1">${HISTORY_FILTERS_COLLAPSED ? '▸ Show Filters' : '▴ Hide Filters'}</button>
       <div class="filters-collapsible ${HISTORY_FILTERS_COLLAPSED ? 'collapsed' : ''}" id="history-filters-collapsible">
         <div class="filter-dropdown-row">${shelfChips}${storyStatusChips}${mediaFormatChips}</div>
-        <div class="filter-dropdown-row">${tagMultiselect}${linkStatusChip}${playlistChips}</div>
+        <div class="filter-dropdown-row">${ratingChips}${linkStatusChip}${playlistChips}</div>
+        <div class="filter-dropdown-row">${tagMultiselect}</div>
       </div>
     </div>`;
 }
@@ -11233,6 +11248,7 @@ function historyMatchingEntries() {
       }
       if (HISTORY_FILTERS.linkFilter && !e.readingLink) return false;
       if (HISTORY_FILTERS.noLinkFilter && e.readingLink) return false;
+      if (HISTORY_FILTERS.rating && (e.qualityRating || 0) < HISTORY_FILTERS.rating) return false;
       if (playlistIds && !playlistIds.has(e.id)) return false;
       return true;
     })
@@ -12444,6 +12460,15 @@ function attachRootHandlers() {
         STATE.noLinkFilter = !STATE.noLinkFilter;
         STATE.linkFilter = false;
       }
+      render();
+    };
+  });
+  // #484: Rating dropdown -- same toggle-off-when-already-picked convention
+  // as every other single-select dropdown here.
+  root.querySelectorAll('[data-home-rating-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = Number(el.getAttribute('data-home-rating-pick'));
+      STATE.qualityFilter = STATE.qualityFilter === val ? null : val;
       render();
     };
   });
@@ -14122,6 +14147,14 @@ function attachRootHandlers() {
       render();
     };
   });
+  root.querySelectorAll('[data-hist-rating-pick]').forEach((el) => {
+    el.onclick = () => {
+      const val = Number(el.getAttribute('data-hist-rating-pick'));
+      HISTORY_FILTERS.rating = HISTORY_FILTERS.rating === val ? null : val;
+      HISTORY_EXPANDED = false;
+      render();
+    };
+  });
   const historyFiltersToggleBtn = root.querySelector('[data-toggle-history-filters]');
   if (historyFiltersToggleBtn) historyFiltersToggleBtn.onclick = () => {
     HISTORY_FILTERS_COLLAPSED = !HISTORY_FILTERS_COLLAPSED;
@@ -14812,7 +14845,7 @@ let HISTORY_TO = '';
 // History to, say, Manhwa doesn't also silently change what the homepage
 // shows afterward, and vice versa. Same shape as the relevant STATE fields,
 // just under its own name.
-const HISTORY_FILTERS = { shelf: 'ALL', storyStatus: null, mediaFormat: null, tagFilters: [], linkFilter: false, noLinkFilter: false, playlistFilter: null };
+const HISTORY_FILTERS = { shelf: 'ALL', storyStatus: null, mediaFormat: null, tagFilters: [], linkFilter: false, noLinkFilter: false, playlistFilter: null, rating: null };
 let HISTORY_FILTERS_COLLAPSED = false;
 // #483: "sometimes the results are not fully displayed" -- a long date range
 // can return enough entries that the whole panel's height blows past
